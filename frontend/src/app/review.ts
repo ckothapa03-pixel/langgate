@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, OnInit, output, signal } from '@angular/core';
 import { FormControl, FormRecord, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ApiService, Decision, FieldSchema, FieldValue, HitlRequest } from './api.service';
+import { AuthService } from './auth.service';
 
 @Component({
   selector: 'app-review',
@@ -43,10 +44,14 @@ import { ApiService, Decision, FieldSchema, FieldValue, HitlRequest } from './ap
       <p class="error">{{ error() }}</p>
     }
 
-    <button [disabled]="busy() || form.invalid" (click)="submit(false, reason.value)">
-      {{ hasChanges() ? 'Save changes and approve' : 'Approve' }}
-    </button>
-    <button class="reject" [disabled]="busy()" (click)="submit(true, reason.value)">Reject</button>
+    @if (auth.canDecide()) {
+      <button [disabled]="busy() || form.invalid" (click)="submit(false, reason.value)">
+        {{ hasChanges() ? 'Save changes and approve' : 'Approve' }}
+      </button>
+      <button class="reject" [disabled]="busy()" (click)="submit(true, reason.value)">Reject</button>
+    } @else {
+      <p>Your role can view requests but not decide them.</p>
+    }
   `,
 })
 export class Review implements OnInit {
@@ -54,6 +59,7 @@ export class Review implements OnInit {
   readonly done = output<string>();
 
   private api = inject(ApiService);
+  readonly auth = inject(AuthService);
   private key = crypto.randomUUID(); // reused if the same decision is retried
   private lastBody = '';
 

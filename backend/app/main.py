@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, guardrails
+from . import audit, auth, guardrails
+from .auth import require
 from .db import AuditLog, Base, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
 
@@ -25,15 +26,6 @@ class DecidePayload(BaseModel):
     version: int
     modified_args: dict | None = None
     reason: str = ""
-
-
-def require(*roles):
-    # DEV ONLY: trusts headers. Replace with JWT verification before any deployment.
-    def dependency(x_user: str = Header(...), x_role: str = Header(...)) -> str:
-        if x_role not in roles:
-            raise HTTPException(403, "Insufficient role")
-        return x_user
-    return dependency
 
 
 def as_dict(row) -> dict:
@@ -73,6 +65,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         await engine.dispose()
 
     app = FastAPI(title="LangGate", lifespan=lifespan)
+    app.include_router(auth.router)
 
     @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
     async def start_run(body: RunPayload, request: Request,

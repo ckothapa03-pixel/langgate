@@ -18,6 +18,9 @@ services:
     build: { context: .., dockerfile: backend/Dockerfile }
     environment:
       DATABASE_URL: postgresql+psycopg://langgate:langgate_pass@postgres:5432/langgate
+      # Local defaults. Override them in your shell or an .env file.
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-langgate-dev}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
     ports: ["127.0.0.1:8000:8000"]

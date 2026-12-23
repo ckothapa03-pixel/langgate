@@ -11,6 +11,11 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Server-side guardrails and read-only fields
 - Version check and idempotency key to prevent double execution
 - Hash-chained, tamper-evident audit log
+- JWT login with an HttpOnly refresh cookie and role-based access
+
+## Demo logins
+Users `operator`, `approver`, `admin` and `auditor`. The local development password is
+`langgate-dev` (change it with `DEMO_PASSWORD`).
 
 ## Run with Docker (PostgreSQL)
 ```bash
@@ -36,5 +41,5 @@ npm start
 Run tests with `pytest` inside `backend`.
 
 ## Status
-Early development. Login is a placeholder, so do not deploy it.
-Planned: JWT auth, live updates, database migrations, time travel.
+Early development. Users are demo accounts, so do not deploy it.
+Planned: live updates, database migrations, time travel.

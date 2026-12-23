@@ -18,3 +18,7 @@ input:disabled { background: #eef0f3; color: #6b7280; }
 .error { color: #b91c1c; }
 .message { background: #ecfdf5; border: 1px solid #a7f3d0; padding: 10px; border-radius: 6px; }
 @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+header div { display: flex; gap: 10px; align-items: center; }
+.login { max-width: 340px; margin: 80px auto; background: #fff; border: 1px solid #dfe3e8; border-radius: 8px; padding: 24px; }
+.login label { grid-template-columns: 1fr; }
+input[type=password] { padding: 6px 8px; border: 1px solid #c7ccd4; border-radius: 6px; }

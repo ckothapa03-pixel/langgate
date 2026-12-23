@@ -1,5 +1,5 @@
 // Every call to the FastAPI backend lives here.
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 export type FieldValue = string | number | boolean | null;
@@ -35,26 +35,22 @@ export interface Decision {
 export class ApiService {
   private http = inject(HttpClient);
 
-  // Development login only; the backend trusts these headers until JWT is added.
-  private headers = new HttpHeaders({ 'X-User': 'chaitu', 'X-Role': 'APPROVER' });
-
   list() {
-    return this.http.get<HitlRequest[]>('/api/v1/requests', { headers: this.headers });
+    return this.http.get<HitlRequest[]>('/api/v1/requests');
   }
 
   startDemo(orderId: string, amount: number) {
-    return this.http.post(
-      '/api/v1/workflows/warranty_refund_v1/runs',
-      { order_id: orderId, proposed_amount: amount },
-      { headers: this.headers },
-    );
+    return this.http.post('/api/v1/workflows/warranty_refund_v1/runs', {
+      order_id: orderId,
+      proposed_amount: amount,
+    });
   }
 
   decide(id: string, decision: Decision, key: string) {
     return this.http.post<{ status: string; result_message: string }>(
       `/api/v1/requests/${id}/decide`,
       decision,
-      { headers: this.headers.set('Idempotency-Key', key) },
+      { headers: { 'Idempotency-Key': key } },
     );
   }
 }

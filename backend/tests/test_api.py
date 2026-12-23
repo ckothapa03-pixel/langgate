@@ -6,10 +6,15 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import make_token
 from app.main import create_app
 
-APPROVER = {"X-User": "asha", "X-Role": "APPROVER"}
-ADMIN = {"X-User": "root", "X-Role": "ADMIN"}
+def bearer(user):
+    return {"Authorization": f"Bearer {make_token(user, 'access', 600)}"}
+
+
+APPROVER = bearer("approver")
+ADMIN = bearer("admin")
 
 
 @pytest.fixture
@@ -68,7 +73,7 @@ def test_approve_cannot_smuggle_args(client):
 
 def test_roles_and_retry(client):
     rid = start(client)
-    assert decide(client, rid, "APPROVE", headers={"X-User": "o", "X-Role": "OPERATOR"}).status_code == 403
+    assert decide(client, rid, "APPROVE", headers=bearer("operator")).status_code == 403
     assert decide(client, rid, "APPROVE", key="k1").status_code == 200
     assert decide(client, rid, "APPROVE", key="k1").json()["replayed"] is True
     assert decide(client, rid, "APPROVE", key="k2").status_code == 409
@@ -98,3 +103,24 @@ def test_tampering_is_detected(client, tmp_path):
     with sqlite3.connect(tmp_path / "langgate.db") as db:
         db.execute("UPDATE audit_logs SET actor_id='mallory' WHERE seq_id=2")
     assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json() == {"valid": False, "broken_at_seq_id": 2}
+
+
+def test_login_refresh_logout(client):
+    url = "/api/v1/auth"
+    assert client.post(f"{url}/login", json={"username": "approver", "password": "no"}).status_code == 401
+    r = client.post(f"{url}/login", json={"username": "approver", "password": "langgate-dev"})
+    assert r.json()["user"]["role"] == "APPROVER"
+    assert "HttpOnly" in r.headers["set-cookie"]
+    token = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert client.get("/api/v1/requests", headers=token).status_code == 200
+    assert client.post(f"{url}/refresh").status_code == 200
+    client.post(f"{url}/logout")
+    assert client.post(f"{url}/refresh").status_code == 401
+
+
+def test_bad_tokens_and_old_headers_are_refused(client):
+    for headers in ({}, {"X-User": "a", "X-Role": "ADMIN"}, {"Authorization": "Bearer junk"},
+                    {"Authorization": f"Bearer {make_token('admin', 'refresh', 600)}"},
+                    {"Authorization": f"Bearer {make_token('admin', 'access', -1)}"}):
+        assert client.get("/api/v1/requests", headers=headers).status_code == 401
+    assert client.get("/api/v1/audit-logs", headers=APPROVER).status_code == 403

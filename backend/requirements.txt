@@ -9,3 +9,4 @@ pytest
 httpx
 langgraph-checkpoint-postgres
 psycopg[binary,pool]
+pyjwt

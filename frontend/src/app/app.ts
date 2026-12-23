@@ -1,15 +1,24 @@
 // The page: pending queue on the left, review form on the right.
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { ApiService, HitlRequest } from './api.service';
+import { AuthService } from './auth.service';
+import { Login } from './login';
 import { Review } from './review';
 
 @Component({
   selector: 'app-root',
-  imports: [Review],
+  imports: [Review, Login],
   template: `
+    @if (auth.user(); as user) {
     <header>
       <h1>LangGate</h1>
-      <button (click)="newDemo()">+ New demo refund</button>
+      <div>
+        <span>{{ user.username }} ({{ user.role }})</span>
+        @if (auth.canStart()) {
+          <button (click)="newDemo()">+ New demo refund</button>
+        }
+        <button (click)="signOut()">Sign out</button>
+      </div>
     </header>
 
     @if (message()) {
@@ -37,23 +46,36 @@ import { Review } from './review';
         }
       </section>
     </main>
+    } @else {
+      <app-login />
+    }
   `,
 })
 export class App {
   private api = inject(ApiService);
+  readonly auth = inject(AuthService);
 
   readonly pending = signal<HitlRequest[]>([]);
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
 
   constructor() {
-    this.refresh();
+    this.auth.restore(); // stay signed in after a page reload
     // Polling is enough for now; live updates (SSE) come in Phase 2.
     const timer = setInterval(() => this.refresh(), 3000);
+    effect(() => this.auth.user() && untracked(() => this.refresh()));
     inject(DestroyRef).onDestroy(() => clearInterval(timer));
   }
 
+  signOut() {
+    this.auth.logout();
+    this.selected.set(null);
+    this.pending.set([]);
+    this.message.set('');
+  }
+
   refresh() {
+    if (!this.auth.user()) return;
     this.api.list().subscribe({
       next: (all) => this.pending.set(all.filter((r) => r.status === 'PENDING')),
       error: () => this.message.set('Cannot reach the server. Is uvicorn running?'),
