@@ -1,0 +1,118 @@
+// Builds the review form from the JSON Schema, so no tool needs its own screen.
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, input, OnInit, output, signal } from '@angular/core';
+import { FormControl, FormRecord, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ApiService, Decision, FieldSchema, FieldValue, HitlRequest } from './api.service';
+
+@Component({
+  selector: 'app-review',
+  imports: [ReactiveFormsModule],
+  template: `
+    <h2>{{ request().summary }}</h2>
+
+    <form [formGroup]="form">
+      @for (field of fields; track field.key) {
+        <label>
+          <span>{{ field.schema.title ?? field.key }}</span>
+          @if (field.schema.enum) {
+            <select [formControlName]="field.key">
+              @for (option of field.schema.enum; track option) {
+                <option [value]="option">{{ option }}</option>
+              }
+            </select>
+          } @else if (field.schema.type === 'boolean') {
+            <input type="checkbox" [formControlName]="field.key" />
+          } @else if (field.schema.type === 'number' || field.schema.type === 'integer') {
+            <input type="number" [formControlName]="field.key" />
+          } @else {
+            <input type="text" [formControlName]="field.key" />
+          }
+          @if (changed(field.key)) {
+            <small class="changed">was {{ request().proposed_args[field.key] }}</small>
+          }
+        </label>
+      }
+    </form>
+
+    <label>
+      <span>Reason</span>
+      <input #reason type="text" placeholder="Required to edit or reject" />
+    </label>
+
+    @if (error()) {
+      <p class="error">{{ error() }}</p>
+    }
+
+    <button [disabled]="busy() || form.invalid" (click)="submit(false, reason.value)">
+      {{ hasChanges() ? 'Save changes and approve' : 'Approve' }}
+    </button>
+    <button class="reject" [disabled]="busy()" (click)="submit(true, reason.value)">Reject</button>
+  `,
+})
+export class Review implements OnInit {
+  readonly request = input.required<HitlRequest>();
+  readonly done = output<string>();
+
+  private api = inject(ApiService);
+  private key = crypto.randomUUID(); // reused if the same decision is retried
+  private lastBody = '';
+
+  readonly busy = signal(false);
+  readonly error = signal('');
+  readonly form = new FormRecord<FormControl<FieldValue>>({});
+  fields: { key: string; schema: FieldSchema }[] = [];
+
+  ngOnInit() {
+    const r = this.request();
+    this.fields = Object.entries(r.args_json_schema.properties).map(([key, schema]) => ({
+      key,
+      schema,
+    }));
+    for (const { key } of this.fields) {
+      const control = new FormControl<FieldValue>(r.proposed_args[key], Validators.required);
+      this.form.addControl(key, control);
+      if (!r.editable_fields.includes(key)) control.disable();
+    }
+  }
+
+  changed(key: string) {
+    return this.form.controls[key].value !== this.request().proposed_args[key];
+  }
+
+  hasChanges() {
+    return this.fields.some((f) => this.changed(f.key));
+  }
+
+  submit(reject: boolean, reason: string) {
+    const edited = !reject && this.hasChanges();
+    const decision: Decision = {
+      action: reject ? 'REJECT' : edited ? 'EDIT_AND_APPROVE' : 'APPROVE',
+      version: this.request().version,
+      reason: reason.trim(),
+      ...(edited ? { modified_args: this.form.getRawValue() } : {}),
+    };
+    if (decision.action !== 'APPROVE' && !decision.reason) {
+      this.error.set('Please enter a reason.');
+      return;
+    }
+
+    const body = JSON.stringify(decision);
+    if (this.lastBody && body !== this.lastBody) this.key = crypto.randomUUID();
+    this.lastBody = body;
+
+    this.busy.set(true);
+    this.error.set('');
+    this.api.decide(this.request().id, decision, this.key).subscribe({
+      next: (res) => this.done.emit(`${res.status}: ${res.result_message}`),
+      error: (err: HttpErrorResponse) => {
+        const detail = err.error?.detail;
+        this.error.set(
+          Array.isArray(detail)
+            ? detail.map((d) => `${d.field ?? ''} ${d.error ?? d.msg}`).join('; ')
+            : (detail ?? 'Cannot reach the server. Is uvicorn running?'),
+        );
+        this.busy.set(false);
+      },
+    });
+  }
+}

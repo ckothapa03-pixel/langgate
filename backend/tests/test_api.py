@@ -1,0 +1,100 @@
+import asyncio
+import sqlite3
+import uuid
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+
+APPROVER = {"X-User": "asha", "X-Role": "APPROVER"}
+ADMIN = {"X-User": "root", "X-Role": "ADMIN"}
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(str(tmp_path))) as c:
+        yield c
+
+
+def start(client, amount=400):
+    r = client.post("/api/v1/workflows/warranty_refund_v1/runs", headers=APPROVER,
+                    json={"order_id": "CSO-98421", "proposed_amount": amount})
+    assert r.status_code == 201, r.text
+    return r.json()["request_id"]
+
+
+def decide(client, rid, action, key=None, headers=APPROVER, **body):
+    return client.post(f"/api/v1/requests/{rid}/decide",
+                       headers={**headers, "Idempotency-Key": key or str(uuid.uuid4())},
+                       json={"action": action, "version": 1, **body})
+
+
+def args(amount, order="CSO-98421"):
+    return {"order_id": order, "refund_amount": amount, "currency": "INR", "notify_customer": True}
+
+
+def test_edit_reaches_tool(client):
+    rid = start(client)
+    r = decide(client, rid, "EDIT_AND_APPROVE", modified_args=args(250), reason="partial warranty")
+    assert r.status_code == 200, r.text
+    assert r.json()["result_message"] == "Refunded INR 250.00"
+    assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json() == {"valid": True, "records": 2}
+
+
+def test_approve_and_reject(client):
+    assert decide(client, start(client), "APPROVE").json()["graph_execution_status"] == "COMPLETED"
+    r = decide(client, start(client), "REJECT", reason="out of warranty")
+    assert r.json()["graph_execution_status"] == "REJECTED"
+
+
+@pytest.mark.parametrize("body,code", [
+    (dict(modified_args=args(481), reason="x"), 400),                 # more than 20% up
+    (dict(modified_args=args(250, "CSO-1"), reason="x"), 400),        # read-only field
+    (dict(modified_args=args(-5), reason="x"), 400),                  # schema
+    (dict(modified_args={**args(250), "hack": 1}, reason="x"), 400),  # extra key
+    (dict(modified_args=args(250), reason="  "), 422),                # no reason
+])
+def test_bad_edit_keeps_item_pending(client, body, code):
+    rid = start(client)
+    assert decide(client, rid, "EDIT_AND_APPROVE", **body).status_code == code
+    assert client.get(f"/api/v1/requests/{rid}", headers=APPROVER).json()["status"] == "PENDING"
+
+
+def test_approve_cannot_smuggle_args(client):
+    assert decide(client, start(client), "APPROVE", modified_args=args(50000)).status_code == 422
+
+
+def test_roles_and_retry(client):
+    rid = start(client)
+    assert decide(client, rid, "APPROVE", headers={"X-User": "o", "X-Role": "OPERATOR"}).status_code == 403
+    assert decide(client, rid, "APPROVE", key="k1").status_code == 200
+    assert decide(client, rid, "APPROVE", key="k1").json()["replayed"] is True
+    assert decide(client, rid, "APPROVE", key="k2").status_code == 409
+
+
+def test_twenty_concurrent_decisions_run_tool_once(tmp_path):
+    async def run():
+        app = create_app(str(tmp_path))
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                rid = (await c.post("/api/v1/workflows/warranty_refund_v1/runs", headers=APPROVER,
+                                    json={"order_id": "A", "proposed_amount": 400})).json()["request_id"]
+                responses = await asyncio.gather(*[
+                    c.post(f"/api/v1/requests/{rid}/decide",
+                           headers={**APPROVER, "Idempotency-Key": str(i)},
+                           json={"action": "APPROVE", "version": 1})
+                    for i in range(20)])
+                logs = (await c.get("/api/v1/audit-logs", headers=ADMIN)).json()
+        assert sorted(r.status_code for r in responses) == [200] + [409] * 19
+        assert [x["event_type"] for x in logs] == ["CREATED", "APPROVED"]
+    asyncio.run(run())
+
+
+def test_tampering_is_detected(client, tmp_path):
+    decide(client, start(client), "APPROVE")
+    with sqlite3.connect(tmp_path / "langgate.db") as db:
+        db.execute("UPDATE audit_logs SET actor_id='mallory' WHERE seq_id=2")
+    assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json() == {"valid": False, "broken_at_seq_id": 2}

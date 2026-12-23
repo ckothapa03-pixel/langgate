@@ -1,0 +1,191 @@
+import os
+import uuid
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from . import audit, guardrails
+from .db import AuditLog, Base, HITLRequest, now_iso
+from .runtime.refund_agent import build_refund_graph
+
+
+class RunPayload(BaseModel):
+    order_id: str = Field(min_length=1)
+    proposed_amount: float = Field(gt=0, le=50000)
+
+
+class DecidePayload(BaseModel):
+    action: Literal["APPROVE", "EDIT_AND_APPROVE", "REJECT"]
+    version: int
+    modified_args: dict | None = None
+    reason: str = ""
+
+
+def require(*roles):
+    # DEV ONLY: trusts headers. Replace with JWT verification before any deployment.
+    def dependency(x_user: str = Header(...), x_role: str = Header(...)) -> str:
+        if x_role not in roles:
+            raise HTTPException(403, "Insufficient role")
+        return x_user
+    return dependency
+
+
+def as_dict(row) -> dict:
+    return {c.name: getattr(row, c.name) for c in row.__table__.columns}
+
+
+def create_app(data_dir: str | None = None) -> FastAPI:
+    data_dir = data_dir or os.getenv("LANGGATE_DATA", ".")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        engine = create_async_engine(f"sqlite+aiosqlite:///{data_dir}/langgate.db")
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncSqliteSaver.from_conn_string(f"{data_dir}/checkpoints.db") as saver:
+            app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+            app.state.graph = build_refund_graph(saver)
+            yield
+        await engine.dispose()
+
+    app = FastAPI(title="LangGate", lifespan=lifespan)
+
+    @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
+    async def start_run(body: RunPayload, request: Request,
+                        user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
+        graph, sessions = request.app.state.graph, request.app.state.sessions
+        thread_id = f"thr_{uuid.uuid4().hex[:12]}"
+        config = {"configurable": {"thread_id": thread_id}}
+        await graph.ainvoke(body.model_dump(), config)
+
+        snapshot = await graph.aget_state(config)
+        payload = snapshot.tasks[0].interrupts[0].value
+        payload.pop("gate_version")
+        row = HITLRequest(thread_id=thread_id,
+                          checkpoint_id=snapshot.config["configurable"]["checkpoint_id"],
+                          **payload)
+        async with sessions() as db:
+            db.add(row)
+            await db.commit()
+        await audit.append(sessions, request_id=row.id, thread_id=thread_id,
+                           event_type="CREATED", actor_id=user,
+                           after_state=row.proposed_args)
+        return {"thread_id": thread_id, "request_id": row.id, "status": row.status}
+
+    @app.get("/api/v1/requests")
+    async def list_requests(request: Request, status: str | None = None,
+                            risk_level: str | None = None, limit: int = 50,
+                            user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
+        query = select(HITLRequest).order_by(HITLRequest.created_at.desc())
+        if status:
+            query = query.where(HITLRequest.status == status)
+        if risk_level:
+            query = query.where(HITLRequest.risk_level == risk_level)
+        async with request.app.state.sessions() as db:
+            rows = await db.scalars(query.limit(max(1, min(limit, 200))))
+            return [as_dict(r) for r in rows]
+
+    @app.get("/api/v1/requests/{request_id}")
+    async def get_request(request_id: str, request: Request,
+                          user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
+        async with request.app.state.sessions() as db:
+            row = await db.get(HITLRequest, request_id)
+        if not row:
+            raise HTTPException(404, "Request not found")
+        return as_dict(row)
+
+    @app.post("/api/v1/requests/{request_id}/decide")
+    async def decide(request_id: str, body: DecidePayload, request: Request,
+                     idempotency_key: str = Header(..., alias="Idempotency-Key"),
+                     user: str = Depends(require("APPROVER", "ADMIN"))):
+        graph, sessions = request.app.state.graph, request.app.state.sessions
+        async with sessions() as db:
+            row = await db.get(HITLRequest, request_id)
+        if not row:
+            raise HTTPException(404, "Request not found")
+        if row.idempotency_key == idempotency_key:  # safe client retry
+            return {"request_id": row.id, "status": row.status, "replayed": True}
+
+        # Validate everything BEFORE locking, so a bad edit leaves the item PENDING.
+        if body.action != "APPROVE" and not body.reason.strip():
+            raise HTTPException(422, "A reason is required")
+        if body.action == "EDIT_AND_APPROVE":
+            if not body.modified_args:
+                raise HTTPException(422, "modified_args is required")
+            final = body.modified_args
+            errors = guardrails.check(row.tool_name, row.args_json_schema,
+                                      row.editable_fields, row.proposed_args, final)
+            if errors:
+                raise HTTPException(400, errors)
+        else:
+            if body.modified_args is not None:
+                raise HTTPException(422, "modified_args is only allowed with EDIT_AND_APPROVE")
+            final = row.proposed_args
+
+        async with sessions() as db:
+            result = await db.execute(
+                update(HITLRequest)
+                .where(HITLRequest.id == request_id, HITLRequest.status == "PENDING",
+                       HITLRequest.version == body.version)
+                .values(status="RESUMING", version=HITLRequest.version + 1,
+                        idempotency_key=idempotency_key))
+            await db.commit()
+        if result.rowcount != 1:
+            raise HTTPException(409, "Already processed or version mismatch")
+
+        # Record the decision before the tool can run.
+        event = {"APPROVE": "APPROVED", "EDIT_AND_APPROVE": "EDITED",
+                 "REJECT": "REJECTED"}[body.action]
+        seq = await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
+                                 event_type=event, actor_id=user,
+                                 before_state=row.proposed_args,
+                                 after_state=None if body.action == "REJECT" else final,
+                                 reason=body.reason)
+
+        async def finish(status: str):
+            async with sessions() as db:
+                await db.execute(update(HITLRequest).where(HITLRequest.id == request_id).values(
+                    status=status, final_args=None if body.action == "REJECT" else final,
+                    decided_by=user, decision_reason=body.reason))
+                await db.commit()
+
+        try:
+            output = await graph.ainvoke(
+                Command(resume={"action": body.action, "final_args": final,
+                                "reviewer_id": user, "reason": body.reason,
+                                "decided_at": now_iso()}),
+                {"configurable": {"thread_id": row.thread_id}})
+        except Exception as exc:
+            await finish("FAILED")
+            await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
+                               event_type="FAILED", actor_id="SYSTEM", reason=str(exc))
+            raise HTTPException(500, "Graph resume failed")
+
+        await finish(event)
+        return {"request_id": request_id, "thread_id": row.thread_id, "status": event,
+                "graph_execution_status": output["status"],
+                "result_message": output["result_message"], "audit_seq_id": seq}
+
+    @app.get("/api/v1/audit-logs")
+    async def audit_logs(request: Request, thread_id: str | None = None,
+                         user: str = Depends(require("ADMIN", "AUDITOR"))):
+        query = select(AuditLog).order_by(AuditLog.seq_id)
+        if thread_id:
+            query = query.where(AuditLog.thread_id == thread_id)
+        async with request.app.state.sessions() as db:
+            return [as_dict(r) for r in await db.scalars(query)]
+
+    @app.get("/api/v1/audit-logs/verify")
+    async def verify_audit(request: Request, user: str = Depends(require("ADMIN", "AUDITOR"))):
+        return await audit.verify(request.app.state.sessions)
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,53 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class HITLRequest(Base):
+    __tablename__ = "hitl_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    thread_id: Mapped[str] = mapped_column(String(128), index=True)
+    checkpoint_id: Mapped[str] = mapped_column(String(128))
+    workflow_name: Mapped[str] = mapped_column(String(128))
+    node_name: Mapped[str] = mapped_column(String(128))
+    tool_name: Mapped[str] = mapped_column(String(128))
+    risk_level: Mapped[str] = mapped_column(String(16), index=True)
+    status: Mapped[str] = mapped_column(String(24), index=True, default="PENDING")
+    summary: Mapped[str] = mapped_column(Text)
+    proposed_args: Mapped[dict] = mapped_column(JSON)
+    final_args: Mapped[dict | None] = mapped_column(JSON, default=None)
+    args_json_schema: Mapped[dict] = mapped_column(JSON)
+    editable_fields: Mapped[list] = mapped_column(JSON)
+    context_snapshot: Mapped[dict] = mapped_column(JSON)
+    decided_by: Mapped[str | None] = mapped_column(String(128), default=None)
+    decision_reason: Mapped[str | None] = mapped_column(Text, default=None)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, default=None)
+    created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    seq_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[str] = mapped_column(String(36))
+    thread_id: Mapped[str] = mapped_column(String(128))
+    event_type: Mapped[str] = mapped_column(String(32))
+    actor_id: Mapped[str] = mapped_column(String(128))
+    before_state: Mapped[dict | None] = mapped_column(JSON)
+    after_state: Mapped[dict | None] = mapped_column(JSON)
+    reason: Mapped[str | None] = mapped_column(Text)
+    prev_hash: Mapped[str] = mapped_column(String(64), unique=True)  # blocks chain forks
+    record_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[str] = mapped_column(String(40))

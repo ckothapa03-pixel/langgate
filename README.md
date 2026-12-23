@@ -1,0 +1,34 @@
+# LangGate
+
+A human-in-the-loop approval layer for LangGraph agents. The agent pauses before a
+sensitive action, a reviewer approves, edits or rejects it, and the graph resumes.
+
+**Stack:** Python, LangGraph, FastAPI, SQLite, Angular
+
+## Features
+- `hitl_gate()` SDK built on LangGraph `interrupt()`
+- Review form generated from the tool's JSON Schema
+- Server-side guardrails and read-only fields
+- Version check and idempotency key to prevent double execution
+- Hash-chained, tamper-evident audit log
+
+## Run
+Backend (Python 3.11+):
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ./sdk -r backend/requirements.txt
+cd backend
+uvicorn app.main:app --reload
+```
+Frontend (Node 24.15+ or 26), in a second terminal:
+```bash
+cd frontend
+npm install
+npm start
+```
+Open http://localhost:4200. Run tests with `pytest` inside `backend`.
+
+## Status
+Early development. Login is a placeholder, so do not deploy it.
+Planned: PostgreSQL, Docker, JWT auth, live updates, time travel.

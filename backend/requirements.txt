@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+langgraph>=1.0
+langgraph-checkpoint-sqlite
+sqlalchemy[asyncio]>=2.0
+aiosqlite
+jsonschema
+pytest
+httpx

@@ -1,0 +1,9 @@
+[project]
+name = "langgate-sdk"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["langgraph>=0.2.60", "pydantic>=2.9.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
