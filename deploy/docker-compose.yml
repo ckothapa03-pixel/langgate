@@ -14,15 +14,24 @@ services:
       interval: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
   api:
     build: { context: .., dockerfile: backend/Dockerfile }
     environment:
       DATABASE_URL: postgresql+psycopg://langgate:langgate_pass@postgres:5432/langgate
+      REDIS_URL: redis://redis:6379/0
       # Local defaults. Override them in your shell or an .env file.
       DEMO_PASSWORD: ${DEMO_PASSWORD:-langgate-dev}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     ports: ["127.0.0.1:8000:8000"]
 
   ui:

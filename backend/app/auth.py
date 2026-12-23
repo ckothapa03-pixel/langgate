@@ -53,6 +53,10 @@ def read_token(token: str, kind: str) -> User:
     return User(username=claims["sub"], role=USERS[claims["sub"]])
 
 
+def seconds_left(token: str) -> float:
+    return jwt.decode(token, SECRET, algorithms=["HS256"])["exp"] - time.time()
+
+
 def require(*roles: str):
     bearer = HTTPBearer(auto_error=False)
 

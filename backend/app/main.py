@@ -1,16 +1,19 @@
+import json
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, guardrails
+from . import audit, auth, events, guardrails
 from .auth import require
 from .db import AuditLog, Base, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -61,7 +64,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
             app.state.graph = build_refund_graph(saver)
+            app.state.broker = events.create_broker()
             yield
+            await app.state.broker.close()
         await engine.dispose()
 
     app = FastAPI(title="LangGate", lifespan=lifespan)
@@ -87,6 +92,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         await audit.append(sessions, request_id=row.id, thread_id=thread_id,
                            event_type="CREATED", actor_id=user,
                            after_state=row.proposed_args)
+        await events.publish(request.app.state.broker, "REQUEST_CREATED", row.id)
         return {"thread_id": thread_id, "request_id": row.id, "status": row.status}
 
     @app.get("/api/v1/requests")
@@ -149,6 +155,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             await db.commit()
         if result.rowcount != 1:
             raise HTTPException(409, "Already processed or version mismatch")
+        await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
 
         # Record the decision before the tool can run.
         event = {"APPROVE": "APPROVED", "EDIT_AND_APPROVE": "EDITED",
@@ -179,9 +186,27 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             raise HTTPException(500, "Graph resume failed")
 
         await finish(event)
+        await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
         return {"request_id": request_id, "thread_id": row.thread_id, "status": event,
                 "graph_execution_status": output["status"],
                 "result_message": output["result_message"], "audit_seq_id": seq}
+
+    @app.get("/api/v1/events/stream")
+    async def stream(request: Request, authorization: str = Header(""),
+                     user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
+        # End the stream when the access token expires; the browser then reconnects.
+        ends_at = time.time() + auth.seconds_left(authorization.split(" ", 1)[1])
+
+        async def generate():
+            async with request.app.state.broker.subscribe() as receive:
+                yield ": connected\n\n"
+                while (left := ends_at - time.time()) > 0:
+                    event = await receive(min(15, left))
+                    # A comment line keeps idle connections open.
+                    yield f"data: {json.dumps(event)}\n\n" if event else ": ping\n\n"
+
+        return StreamingResponse(generate(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/v1/audit-logs")
     async def audit_logs(request: Request, thread_id: str | None = None,

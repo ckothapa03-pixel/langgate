@@ -1,7 +1,8 @@
 // The page: pending queue on the left, review form on the right.
-import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ApiService, HitlRequest } from './api.service';
 import { AuthService } from './auth.service';
+import { EventsService } from './events.service';
 import { Login } from './login';
 import { Review } from './review';
 
@@ -38,6 +39,9 @@ import { Review } from './review';
       </section>
 
       <section>
+        @if (stale()) {
+          <p class="error">This request is no longer pending.</p>
+        }
         <!-- tracking by id gives each request a fresh form -->
         @for (r of selected() ? [selected()!] : []; track r.id) {
           <app-review [request]="r" (done)="finished($event)" />
@@ -59,12 +63,22 @@ export class App {
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
 
+  private events = inject(EventsService);
+  private username = computed(() => this.auth.user()?.username);
+
+  // True when the open request was decided elsewhere.
+  readonly stale = computed(() => {
+    const open = this.selected();
+    return !!open && !this.pending().some((r) => r.id === open.id);
+  });
+
   constructor() {
     this.auth.restore(); // stay signed in after a page reload
-    // Polling is enough for now; live updates (SSE) come in Phase 2.
-    const timer = setInterval(() => this.refresh(), 3000);
-    effect(() => this.auth.user() && untracked(() => this.refresh()));
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    effect((onCleanup) => {
+      if (this.username()) {
+        onCleanup(untracked(() => this.events.listen(() => this.refresh())));
+      }
+    });
   }
 
   signOut() {

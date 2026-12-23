@@ -37,7 +37,12 @@ import { AuthService } from './auth.service';
 
     <label>
       <span>Reason</span>
-      <input #reason type="text" placeholder="Required to edit or reject" />
+      <input
+        #reason
+        type="text"
+        placeholder="Required to edit or reject"
+        [disabled]="!auth.canDecide()"
+      />
     </label>
 
     @if (error()) {
@@ -77,7 +82,7 @@ export class Review implements OnInit {
     for (const { key } of this.fields) {
       const control = new FormControl<FieldValue>(r.proposed_args[key], Validators.required);
       this.form.addControl(key, control);
-      if (!r.editable_fields.includes(key)) control.disable();
+      if (!this.auth.canDecide() || !r.editable_fields.includes(key)) control.disable();
     }
   }
 

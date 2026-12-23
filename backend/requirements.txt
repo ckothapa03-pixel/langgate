@@ -10,3 +10,4 @@ httpx
 langgraph-checkpoint-postgres
 psycopg[binary,pool]
 pyjwt
+redis>=5

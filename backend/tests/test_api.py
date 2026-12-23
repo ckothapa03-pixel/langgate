@@ -124,3 +124,7 @@ def test_bad_tokens_and_old_headers_are_refused(client):
                     {"Authorization": f"Bearer {make_token('admin', 'access', -1)}"}):
         assert client.get("/api/v1/requests", headers=headers).status_code == 401
     assert client.get("/api/v1/audit-logs", headers=APPROVER).status_code == 403
+
+
+def test_stream_needs_login(client):
+    assert client.get("/api/v1/events/stream").status_code == 401
