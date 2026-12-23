@@ -40,15 +40,33 @@ def as_dict(row) -> dict:
     return {c.name: getattr(row, c.name) for c in row.__table__.columns}
 
 
+@asynccontextmanager
+async def open_checkpointer(database_url: str | None, data_dir: str):
+    if not database_url:
+        async with AsyncSqliteSaver.from_conn_string(f"{data_dir}/checkpoints.db") as saver:
+            yield saver
+        return
+
+    # Imported here so SQLite users do not need the PostgreSQL driver.
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+
+    pg_url = database_url.replace("postgresql+psycopg://", "postgresql://")
+    async with AsyncPostgresSaver.from_conn_string(pg_url) as saver:
+        await saver.setup()  # creates the checkpoint tables if missing
+        yield saver
+
+
 def create_app(data_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.getenv("LANGGATE_DATA", ".")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        engine = create_async_engine(f"sqlite+aiosqlite:///{data_dir}/langgate.db")
+        # PostgreSQL when DATABASE_URL is set (Docker), otherwise local SQLite files.
+        url = os.getenv("DATABASE_URL")
+        engine = create_async_engine(url or f"sqlite+aiosqlite:///{data_dir}/langgate.db")
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-        async with AsyncSqliteSaver.from_conn_string(f"{data_dir}/checkpoints.db") as saver:
+        async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
             app.state.graph = build_refund_graph(saver)
             yield

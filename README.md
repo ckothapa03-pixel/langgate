@@ -3,7 +3,7 @@
 A human-in-the-loop approval layer for LangGraph agents. The agent pauses before a
 sensitive action, a reviewer approves, edits or rejects it, and the graph resumes.
 
-**Stack:** Python, LangGraph, FastAPI, SQLite, Angular
+**Stack:** Python, LangGraph, FastAPI, PostgreSQL / SQLite, Angular, Docker
 
 ## Features
 - `hitl_gate()` SDK built on LangGraph `interrupt()`
@@ -12,7 +12,13 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Version check and idempotency key to prevent double execution
 - Hash-chained, tamper-evident audit log
 
-## Run
+## Run with Docker (PostgreSQL)
+```bash
+docker compose -f deploy/docker-compose.yml up --build
+```
+Open http://localhost:4200.
+
+## Run without Docker (SQLite)
 Backend (Python 3.11+):
 ```bash
 python -m venv .venv
@@ -27,8 +33,8 @@ cd frontend
 npm install
 npm start
 ```
-Open http://localhost:4200. Run tests with `pytest` inside `backend`.
+Run tests with `pytest` inside `backend`.
 
 ## Status
 Early development. Login is a placeholder, so do not deploy it.
-Planned: PostgreSQL, Docker, JWT auth, live updates, time travel.
+Planned: JWT auth, live updates, database migrations, time travel.

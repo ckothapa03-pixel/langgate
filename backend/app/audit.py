@@ -2,14 +2,14 @@ import asyncio
 import hashlib
 import json
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .db import AuditLog, now_iso
 
 GENESIS = "0" * 64
 FIELDS = ("request_id", "thread_id", "event_type", "actor_id",
           "before_state", "after_state", "reason", "created_at")
-_lock = asyncio.Lock()  # one process only; use a Postgres advisory lock for replicas
+_lock = asyncio.Lock()  # covers one process; PostgreSQL also takes a lock
 
 
 def compute_hash(prev_hash: str, record: dict) -> str:
@@ -20,6 +20,9 @@ def compute_hash(prev_hash: str, record: dict) -> str:
 async def append(sessions, *, request_id, thread_id, event_type, actor_id,
                  before_state=None, after_state=None, reason=None) -> int:
     async with _lock, sessions() as db:
+        if db.bind.dialect.name == "postgresql":
+            # Held until commit, so several API replicas cannot fork the chain.
+            await db.execute(select(func.pg_advisory_xact_lock(4821)))
         last = await db.scalar(select(AuditLog).order_by(AuditLog.seq_id.desc()).limit(1))
         prev = last.record_hash if last else GENESIS
         record = dict(request_id=request_id, thread_id=thread_id, event_type=event_type,

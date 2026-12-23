@@ -1,0 +1,31 @@
+# Local use only: login is still a placeholder, so ports are bound to 127.0.0.1.
+name: langgate
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: langgate
+      POSTGRES_PASSWORD: langgate_pass
+      POSTGRES_DB: langgate
+    volumes: ["pg_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langgate"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: .., dockerfile: backend/Dockerfile }
+    environment:
+      DATABASE_URL: postgresql+psycopg://langgate:langgate_pass@postgres:5432/langgate
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["127.0.0.1:8000:8000"]
+
+  ui:
+    build: { context: .., dockerfile: frontend/Dockerfile }
+    depends_on: [api]
+    ports: ["127.0.0.1:4200:80"]
+
+volumes:
+  pg_data:

@@ -7,3 +7,5 @@ aiosqlite
 jsonschema
 pytest
 httpx
+langgraph-checkpoint-postgres
+psycopg[binary,pool]
