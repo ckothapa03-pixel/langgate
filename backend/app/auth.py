@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import threading
 import time
 
 import jwt
@@ -15,6 +16,27 @@ SECRET = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
 ACCESS_SECONDS = 15 * 60
 REFRESH_SECONDS = 8 * 60 * 60
 COOKIE = "langgate_refresh"
+MAX_ATTEMPTS = 5
+LOCKOUT_SECONDS = 5 * 60
+
+# Recent sign-in attempts per (username, address). Held in memory, so it is per API
+# process and clears on restart. Several instances would need this in Redis.
+_attempts: dict[tuple[str, str], list[float]] = {}
+_attempts_lock = threading.Lock()
+
+
+def count_attempt(key: tuple[str, str]):
+    """Count before checking the password, so parallel guesses cannot slip past."""
+    now = time.monotonic()
+    with _attempts_lock:
+        for old in [k for k, times in _attempts.items() if now - times[-1] >= LOCKOUT_SECONDS]:
+            del _attempts[old]
+        times = [t for t in _attempts.get(key, []) if now - t < LOCKOUT_SECONDS]
+        if len(times) >= MAX_ATTEMPTS:
+            wait = int(LOCKOUT_SECONDS - (now - times[0])) + 1
+            raise HTTPException(429, "Too many attempts. Try again later.",
+                                headers={"Retry-After": str(wait)})
+        _attempts[key] = [*times, now]
 
 
 def hash_password(password: str, salt: bytes) -> bytes:
@@ -85,10 +107,14 @@ def session(response: Response, user: User) -> dict:
 
 
 @router.post("/login")
-def login(body: Login, response: Response):
+def login(body: Login, request: Request, response: Response):
+    key = (body.username, request.client.host if request.client else "")
+    count_attempt(key)
     valid = hmac.compare_digest(hash_password(body.password, _salt), _password_hash)
     if not valid or body.username not in USERS:
         raise HTTPException(401, "Wrong username or password")
+    with _attempts_lock:
+        _attempts.pop(key, None)  # a correct password starts the count again
     return session(response, User(username=body.username, role=USERS[body.username]))
 
 

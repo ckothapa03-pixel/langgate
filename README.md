@@ -1,5 +1,7 @@
 # LangGate
 
+![CI](https://github.com/ckothapa03-pixel/langgate/actions/workflows/ci.yml/badge.svg)
+
 A human-in-the-loop approval layer for LangGraph agents. The agent pauses before a
 sensitive action, a reviewer approves, edits or rejects it, and the graph resumes.
 
@@ -19,6 +21,8 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Hash-chained, tamper-evident audit log with verification and CSV export
 - OpenTelemetry traces in Jaeger, and Prometheus metrics at `/metrics`
 - Alembic database migrations, applied automatically at startup
+- Sign-in limit: 5 attempts per user and address, then a 5-minute wait
+- GitHub Actions runs the tests and the frontend build on every push
 - JWT login with an HttpOnly refresh cookie and role-based access
 - Live queue updates with Server-Sent Events and Redis Pub/Sub
 

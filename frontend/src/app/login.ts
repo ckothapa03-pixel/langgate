@@ -27,7 +27,11 @@ export class Login {
     this.auth.login(username.trim(), password).subscribe({
       error: (e) =>
         this.error.set(
-          e.status === 401 ? 'Wrong username or password.' : 'Cannot reach the server.',
+          e.status === 401
+            ? 'Wrong username or password.'
+            : e.status === 429
+              ? 'Too many attempts. Try again in a few minutes.'
+              : 'Cannot reach the server.',
         ),
     });
   }
