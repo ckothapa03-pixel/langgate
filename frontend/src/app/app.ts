@@ -18,7 +18,8 @@ import { Review } from './review';
       <div>
         <span>{{ user.username }} ({{ user.role }})</span>
         @if (auth.canStart()) {
-          <button (click)="newDemo()">+ New demo refund</button>
+          <button (click)="newDemo(400)">+ New demo refund</button>
+          <button (click)="newDemo(900)">+ High-risk refund</button>
         }
         @if (auth.canAudit()) {
           <button (click)="showAudit.set(!showAudit())">
@@ -141,9 +142,9 @@ export class App {
     });
   }
 
-  newDemo() {
+  newDemo(amount: number) {
     const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
-    this.api.startDemo(order, 400).subscribe(() => {
+    this.api.startDemo(order, amount).subscribe(() => {
       this.message.set('');
       this.refresh();
     });

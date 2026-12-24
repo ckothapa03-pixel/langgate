@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from langgraph.types import Command
 from sqlalchemy import select, update
 
-from . import audit, events
+from . import audit, events, notify
 from .db import HITLRequest, now_iso
 
 DEFAULT_SECONDS = {"CRITICAL": 15 * 60, "HIGH": 60 * 60, "MEDIUM": 4 * 3600, "LOW": 24 * 3600}
@@ -55,6 +55,7 @@ async def expire(state, row: HITLRequest):
             status=status, decided_by="SYSTEM", decision_reason=REASON))
         await db.commit()
     await events.publish(state.broker, "REQUEST_UPDATED", row.id)
+    notify.alert("SLA_BREACHED", row)
 
 
 async def sweep(state):

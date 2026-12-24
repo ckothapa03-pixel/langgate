@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, events, guardrails, recovery, sla
+from . import audit, auth, events, guardrails, notify, recovery, sla
 from .auth import require
 from .db import AuditLog, Base, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -118,6 +118,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                            event_type="CREATED", actor_id=user,
                            after_state=row.proposed_args)
         await events.publish(request.app.state.broker, "REQUEST_CREATED", row.id)
+        notify.alert("REQUEST_CREATED", row)
         return {"thread_id": thread_id, "request_id": row.id, "status": row.status}
 
     @app.get("/api/v1/requests")
