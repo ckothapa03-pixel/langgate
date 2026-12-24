@@ -1,3 +1,6 @@
+import asyncio
+import csv
+import io
 import json
 import os
 import time
@@ -5,7 +8,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
@@ -13,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, events, guardrails
+from . import audit, auth, events, guardrails, recovery
 from .auth import require
 from .db import AuditLog, Base, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -51,6 +54,20 @@ async def open_checkpointer(database_url: str | None, data_dir: str):
         yield saver
 
 
+def to_csv(rows: list[dict]) -> str:
+    def cell(value):
+        text = json.dumps(value) if isinstance(value, (dict, list)) else str(value if value is not None else "")
+        # Stop Excel from running a reason such as "=HYPERLINK(...)" as a formula.
+        return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    columns = [c.name for c in AuditLog.__table__.columns]
+    writer.writerow(columns)
+    writer.writerows([cell(row[c]) for c in columns] for row in rows)
+    return out.getvalue()
+
+
 def create_app(data_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.getenv("LANGGATE_DATA", ".")
 
@@ -66,7 +83,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             app.state.graph = build_refund_graph(saver)
             app.state.broker = events.create_broker()
             app.state.policies = guardrails.load_policies()
+            recovery_task = asyncio.create_task(recovery.run(app.state))
             yield
+            recovery_task.cancel()
+            await asyncio.gather(recovery_task, return_exceptions=True)
             await app.state.broker.close()
         await engine.dispose()
 
@@ -240,12 +260,17 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     @app.get("/api/v1/audit-logs")
     async def audit_logs(request: Request, thread_id: str | None = None,
+                         format: Literal["json", "csv"] = "json",
                          user: str = Depends(require("ADMIN", "AUDITOR"))):
         query = select(AuditLog).order_by(AuditLog.seq_id)
         if thread_id:
             query = query.where(AuditLog.thread_id == thread_id)
         async with request.app.state.sessions() as db:
-            return [as_dict(r) for r in await db.scalars(query)]
+            rows = [as_dict(r) for r in await db.scalars(query)]
+        if format == "csv":
+            return Response(to_csv(rows), media_type="text/csv", headers={
+                "Content-Disposition": 'attachment; filename="audit-log.csv"'})
+        return rows
 
     @app.get("/api/v1/audit-logs/verify")
     async def verify_audit(request: Request, user: str = Depends(require("ADMIN", "AUDITOR"))):

@@ -25,6 +25,22 @@ export interface HitlRequest {
   decided_by: string | null;
 }
 
+export interface AuditEvent {
+  seq_id: number;
+  event_type: string;
+  actor_id: string;
+  reason: string | null;
+  thread_id: string;
+  record_hash: string;
+  created_at: string;
+}
+
+export interface Verification {
+  valid: boolean;
+  records?: number;
+  broken_at_seq_id?: number;
+}
+
 export interface GraphNode {
   id: string;
   state: 'done' | 'paused' | 'pending' | 'rejected';
@@ -47,6 +63,18 @@ export class ApiService {
 
   graph(id: string) {
     return this.http.get<{ nodes: GraphNode[] }>(`/api/v1/requests/${id}/graph`);
+  }
+
+  auditLogs() {
+    return this.http.get<AuditEvent[]>('/api/v1/audit-logs');
+  }
+
+  verifyAudit() {
+    return this.http.get<Verification>('/api/v1/audit-logs/verify');
+  }
+
+  auditCsv() {
+    return this.http.get('/api/v1/audit-logs?format=csv', { responseType: 'blob' });
   }
 
   startDemo(orderId: string, amount: number) {

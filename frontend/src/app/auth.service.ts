@@ -19,6 +19,8 @@ export class AuthService {
   readonly canDecide = computed(() => ['APPROVER', 'ADMIN'].includes(this.user()?.role ?? ''));
   readonly canStart = computed(() => this.canDecide() || this.user()?.role === 'OPERATOR');
 
+  readonly canAudit = computed(() => ['ADMIN', 'AUDITOR'].includes(this.user()?.role ?? ''));
+
   login(username: string, password: string) {
     return this.http
       .post<Session>('/api/v1/auth/login', { username, password })

@@ -1,6 +1,7 @@
 // The page: pending queue on the left, review form on the right.
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ApiService, HitlRequest } from './api.service';
+import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
 import { EventsService } from './events.service';
 import { GraphView } from './graph-view';
@@ -9,7 +10,7 @@ import { Review } from './review';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView],
+  imports: [Review, Login, GraphView, AuditLog],
   template: `
     @if (auth.user(); as user) {
     <header>
@@ -19,6 +20,11 @@ import { Review } from './review';
         @if (auth.canStart()) {
           <button (click)="newDemo()">+ New demo refund</button>
         }
+        @if (auth.canAudit()) {
+          <button (click)="showAudit.set(!showAudit())">
+            {{ showAudit() ? 'Back to queue' : 'Audit log' }}
+          </button>
+        }
         <button (click)="signOut()">Sign out</button>
       </div>
     </header>
@@ -27,6 +33,9 @@ import { Review } from './review';
       <p class="message">{{ message() }}</p>
     }
 
+    @if (showAudit() && auth.canAudit()) {
+      <app-audit-log />
+    } @else {
     <main>
       <section>
         <h2>Pending ({{ pending().length }})</h2>
@@ -61,6 +70,7 @@ import { Review } from './review';
         }
       </section>
     </main>
+    }
     } @else {
       <app-login />
     }
@@ -79,6 +89,7 @@ export class App {
   );
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
+  readonly showAudit = signal(false);
 
   private events = inject(EventsService);
   private username = computed(() => this.auth.user()?.username);
@@ -104,6 +115,7 @@ export class App {
 
   signOut() {
     this.auth.logout();
+    this.showAudit.set(false);
     this.selected.set(null);
     this.all.set([]);
     this.message.set('');

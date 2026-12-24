@@ -148,3 +148,12 @@ def test_cap_applies_to_plain_approval_but_reject_still_works(client):
     rid = start(client, 20000)
     assert decide(client, rid, "APPROVE").status_code == 400
     assert decide(client, rid, "REJECT", reason="over the cap").status_code == 200
+
+
+def test_csv_export_is_safe_for_excel_and_restricted(client):
+    decide(client, start(client), "REJECT", reason="=1+1")
+    r = client.get("/api/v1/audit-logs?format=csv", headers=ADMIN)
+    assert r.headers["content-type"].startswith("text/csv")
+    assert r.text.splitlines()[0].startswith("seq_id,request_id")
+    assert "'=1+1" in r.text
+    assert client.get("/api/v1/audit-logs?format=csv", headers=APPROVER).status_code == 403
