@@ -12,6 +12,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Workflow graph, before/after comparison and decision history
 - Version check and idempotency key to prevent double execution
 - Time limits per risk level; overdue requests expire without running
+- Checkpoint history, and safe reopening of rejected or expired requests
 - HMAC-signed webhook alerts for high-risk and expired requests
 - Background recovery for approvals interrupted by a crash (never re-runs the action)
 - Hash-chained, tamper-evident audit log with verification and CSV export
@@ -47,4 +48,4 @@ Run tests with `pytest` inside `backend`.
 
 ## Status
 Early development. Users are demo accounts, so do not deploy it.
-Planned: database migrations, time travel.
+Planned: database migrations.

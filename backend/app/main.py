@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, events, guardrails, notify, recovery, sla
+from . import audit, auth, events, guardrails, notify, recovery, sla, timetravel
 from .auth import require
 from .db import AuditLog, Base, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -96,6 +96,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     app = FastAPI(title="LangGate", lifespan=lifespan)
     app.include_router(auth.router)
+    app.include_router(timetravel.router)
 
     @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
     async def start_run(body: RunPayload, request: Request,
@@ -155,7 +156,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         config = {"configurable": {"thread_id": row.thread_id}}
         history = [s async for s in graph.aget_state_history(config)]  # newest first
         visited = {name for snapshot in history for name in snapshot.next}
-        finished = bool(history) and not history[0].next
+        finished = row.status not in ("PENDING", "RESUMING")
         gate = {"APPROVED": "done", "EDITED": "done", "REJECTED": "rejected",
                 "FAILED": "rejected", "EXPIRED": "rejected"}.get(row.status, "paused")
 

@@ -5,12 +5,13 @@ import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
 import { EventsService } from './events.service';
 import { GraphView } from './graph-view';
+import { History } from './history';
 import { Login } from './login';
 import { Review } from './review';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog],
+  imports: [Review, Login, GraphView, AuditLog, History],
   template: `
     @if (auth.user(); as user) {
     <header>
@@ -67,6 +68,9 @@ import { Review } from './review';
         @for (r of selected() ? [selected()!] : []; track r.id) {
           <app-graph [requestId]="r.id" [status]="statusOf(r)" />
           <app-review [request]="r" (done)="finished($event)" />
+          @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
+            <app-history [request]="r" (reopened)="reopened($event)" />
+          }
         } @empty {
           <p>Select a request to review.</p>
         }
@@ -148,6 +152,12 @@ export class App {
       this.message.set('');
       this.refresh();
     });
+  }
+
+  reopened(text: string) {
+    this.message.set(text);
+    this.selected.set(null);
+    this.refresh();
   }
 
   finished(result: string) {

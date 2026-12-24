@@ -1,0 +1,97 @@
+"""Checkpoint history, and reopening a request from an earlier checkpoint.
+
+Only REJECTED or EXPIRED requests can be reopened: their tool never ran, so
+reopening cannot repeat an action. The new request needs approval again.
+"""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+
+from . import audit, events, notify
+from .auth import require
+from .db import HITLRequest
+
+REOPENABLE = ("REJECTED", "EXPIRED")
+router = APIRouter(prefix="/api/v1/threads", tags=["Time travel"])
+
+
+class Rewind(BaseModel):
+    checkpoint_id: str
+    reason: str = Field(min_length=1)
+    proposed_amount: float | None = Field(default=None, gt=0, le=50000)
+
+
+async def latest_request(state, thread_id: str) -> HITLRequest:
+    async with state.sessions() as db:
+        row = await db.scalar(select(HITLRequest).where(HITLRequest.thread_id == thread_id)
+                              .order_by(HITLRequest.created_at.desc()).limit(1))
+    if not row:
+        raise HTTPException(404, "Thread not found")
+    return row
+
+
+async def snapshots(state, thread_id: str) -> list:
+    config = {"configurable": {"thread_id": thread_id}}
+    return [s async for s in state.graph.aget_state_history(config)]  # newest first
+
+
+@router.get("/{thread_id}/history")
+async def history(thread_id: str, request: Request,
+                  user: str = Depends(require("APPROVER", "ADMIN", "AUDITOR"))):
+    state = request.app.state
+    row = await latest_request(state, thread_id)
+    return [{"checkpoint_id": s.config["configurable"]["checkpoint_id"],
+             "created_at": s.created_at,
+             "next": list(s.next),
+             "values": s.values,
+             "rewindable": row.status in REOPENABLE and row.node_name in s.next}
+            for s in await snapshots(state, thread_id)]
+
+
+@router.post("/{thread_id}/rewind", status_code=201)
+async def rewind(thread_id: str, body: Rewind, request: Request,
+                 user: str = Depends(require("ADMIN"))):
+    state = request.app.state
+    old = await latest_request(state, thread_id)
+    if old.status not in REOPENABLE:
+        raise HTTPException(409, "Only rejected or expired requests can be reopened")
+    if not body.reason.strip():
+        raise HTTPException(422, "A reason is required")
+    target = next((s for s in await snapshots(state, thread_id)
+                   if s.config["configurable"]["checkpoint_id"] == body.checkpoint_id
+                   and old.node_name in s.next), None)
+    if not target:
+        raise HTTPException(400, "Pick a checkpoint taken just before the approval step")
+
+    # Claim the old request so two admins cannot reopen it twice.
+    async with state.sessions() as db:
+        result = await db.execute(
+            update(HITLRequest)
+            .where(HITLRequest.id == old.id, HITLRequest.version == old.version)
+            .values(version=HITLRequest.version + 1))
+        await db.commit()
+    if result.rowcount != 1:
+        raise HTTPException(409, "Someone else is already reopening this request")
+
+    patch = {"status": "AWAITING_APPROVAL", "result_message": ""}
+    if body.proposed_amount is not None:
+        patch["proposed_amount"] = body.proposed_amount
+    # Forking adds a new branch; the original checkpoints are kept.
+    fork = await state.graph.aupdate_state(target.config, patch, as_node="propose_refund")
+    await state.graph.ainvoke(None, fork)
+
+    snapshot = await state.graph.aget_state({"configurable": {"thread_id": thread_id}})
+    payload = snapshot.tasks[0].interrupts[0].value
+    payload.pop("gate_version")
+    row = HITLRequest(thread_id=thread_id,
+                      checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], **payload)
+    async with state.sessions() as db:
+        db.add(row)
+        await db.commit()
+    await audit.append(state.sessions, request_id=row.id, thread_id=thread_id,
+                       event_type="REWOUND", actor_id=user,
+                       before_state={"checkpoint_id": body.checkpoint_id, "request_id": old.id},
+                       after_state=row.proposed_args, reason=body.reason)
+    await events.publish(state.broker, "REQUEST_CREATED", row.id)
+    notify.alert("REQUEST_CREATED", row)
+    return {"request_id": row.id, "status": row.status}

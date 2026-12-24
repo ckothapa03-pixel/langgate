@@ -13,6 +13,7 @@ export interface FieldSchema {
 
 export interface HitlRequest {
   id: string;
+  thread_id: string;
   status: string;
   risk_level: string;
   summary: string;
@@ -40,6 +41,14 @@ export interface Verification {
   valid: boolean;
   records?: number;
   broken_at_seq_id?: number;
+}
+
+export interface Checkpoint {
+  checkpoint_id: string;
+  created_at: string;
+  next: string[];
+  values: { status?: string; proposed_amount?: number };
+  rewindable: boolean;
 }
 
 export interface GraphNode {
@@ -76,6 +85,18 @@ export class ApiService {
 
   auditCsv() {
     return this.http.get('/api/v1/audit-logs?format=csv', { responseType: 'blob' });
+  }
+
+  history(threadId: string) {
+    return this.http.get<Checkpoint[]>(`/api/v1/threads/${threadId}/history`);
+  }
+
+  rewind(threadId: string, checkpointId: string, reason: string, amount: number | null) {
+    return this.http.post(`/api/v1/threads/${threadId}/rewind`, {
+      checkpoint_id: checkpointId,
+      reason,
+      proposed_amount: amount,
+    });
   }
 
   startDemo(orderId: string, amount: number) {
