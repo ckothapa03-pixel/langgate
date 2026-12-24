@@ -10,6 +10,9 @@ import jwt
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+from sqlalchemy import delete
+
+from .db import RevokedSession
 
 # Random if unset: restarting the server then signs everyone out.
 SECRET = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
@@ -58,21 +61,30 @@ class Login(BaseModel):
     password: str
 
 
-def make_token(username: str, kind: str, seconds: int) -> str:
-    return jwt.encode({"sub": username, "typ": kind, "exp": int(time.time()) + seconds},
-                      SECRET, algorithm="HS256")
+def make_token(username: str, kind: str, seconds: int, sid: str | None = None) -> str:
+    # "sid" is shared by every token from one sign-in, so signing out can end them all.
+    return jwt.encode({"sub": username, "typ": kind, "sid": sid or secrets.token_hex(16),
+                       "exp": int(time.time()) + seconds}, SECRET, algorithm="HS256")
 
 
-def read_token(token: str, kind: str) -> User:
+def decode(token: str, kind: str) -> dict:
     try:
         claims = jwt.decode(token, SECRET, algorithms=["HS256"],
-                            options={"require": ["sub", "typ", "exp"]})
+                            options={"require": ["sub", "typ", "sid", "exp"]})
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Invalid or expired token")
     if claims["typ"] != kind or claims["sub"] not in USERS:
         raise HTTPException(401, "Invalid or expired token")
+    return claims
+
+
+async def read_token(request: Request, token: str, kind: str) -> tuple[User, str]:
+    claims = decode(token, kind)
+    async with request.app.state.sessions() as db:
+        if await db.get(RevokedSession, claims["sid"]):
+            raise HTTPException(401, "You have signed out")
     # The role comes from the server, never from the client.
-    return User(username=claims["sub"], role=USERS[claims["sub"]])
+    return User(username=claims["sub"], role=USERS[claims["sub"]]), claims["sid"]
 
 
 def seconds_left(token: str) -> float:
@@ -82,11 +94,11 @@ def seconds_left(token: str) -> float:
 def require(*roles: str):
     bearer = HTTPBearer(auto_error=False)
 
-    def dependency(request: Request,
+    async def dependency(request: Request,
                    creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
         if not creds:
             raise HTTPException(401, "Not signed in")
-        user = read_token(creds.credentials, "access")
+        user, _ = await read_token(request, creds.credentials, "access")
         if user.role not in roles:
             raise HTTPException(403, "Insufficient role")
         request.state.role = user.role
@@ -97,12 +109,13 @@ def require(*roles: str):
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 
-def session(response: Response, user: User) -> dict:
+def session(response: Response, user: User, sid: str | None = None) -> dict:
+    sid = sid or secrets.token_hex(16)
     response.set_cookie(
-        COOKIE, make_token(user.username, "refresh", REFRESH_SECONDS),
+        COOKIE, make_token(user.username, "refresh", REFRESH_SECONDS, sid),
         max_age=REFRESH_SECONDS, httponly=True, samesite="strict", path="/api/v1/auth",
         secure=os.getenv("COOKIE_SECURE") == "true")
-    return {"access_token": make_token(user.username, "access", ACCESS_SECONDS),
+    return {"access_token": make_token(user.username, "access", ACCESS_SECONDS, sid),
             "user": user.model_dump()}
 
 
@@ -119,12 +132,26 @@ def login(body: Login, request: Request, response: Response):
 
 
 @router.post("/refresh")
-def refresh(response: Response, langgate_refresh: str | None = Cookie(None)):
+async def refresh(request: Request, response: Response,
+                  langgate_refresh: str | None = Cookie(None)):
     if not langgate_refresh:
         raise HTTPException(401, "Not signed in")
-    return session(response, read_token(langgate_refresh, "refresh"))
+    user, sid = await read_token(request, langgate_refresh, "refresh")
+    return session(response, user, sid)
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response):
+async def logout(request: Request, response: Response,
+                 langgate_refresh: str | None = Cookie(None)):
     response.delete_cookie(COOKIE, path="/api/v1/auth")
+    if not langgate_refresh:
+        return
+    try:
+        sid = decode(langgate_refresh, "refresh")["sid"]
+    except HTTPException:
+        return  # already expired or invalid, so there is nothing to end
+    now = time.time()
+    async with request.app.state.sessions() as db:
+        await db.execute(delete(RevokedSession).where(RevokedSession.expires_at < now))
+        await db.merge(RevokedSession(sid=sid, expires_at=now + REFRESH_SECONDS))
+        await db.commit()

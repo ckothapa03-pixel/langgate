@@ -48,6 +48,15 @@ class Claim(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
+class RevokedSession(Base):
+    """Sign-ins that were ended by signing out, kept until their tokens expire."""
+
+    __tablename__ = "revoked_sessions"
+
+    sid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 

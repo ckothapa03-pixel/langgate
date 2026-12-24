@@ -23,6 +23,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Alembic database migrations, applied automatically at startup
 - Sign-in limit: 5 attempts per user and address, then a 5-minute wait
 - GitHub Actions runs the tests and the frontend build on every push
+- Signing out ends the session on the server, including copied tokens
 - JWT login with an HttpOnly refresh cookie and role-based access
 - Live queue updates with Server-Sent Events and Redis Pub/Sub
 
