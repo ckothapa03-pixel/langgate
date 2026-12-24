@@ -17,6 +17,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - HMAC-signed webhook alerts for high-risk and expired requests
 - Background recovery for approvals interrupted by a crash (never re-runs the action)
 - Hash-chained, tamper-evident audit log with verification and CSV export
+- OpenTelemetry traces in Jaeger, and Prometheus metrics at `/metrics`
 - JWT login with an HttpOnly refresh cookie and role-based access
 - Live queue updates with Server-Sent Events and Redis Pub/Sub
 
@@ -29,6 +30,9 @@ Users `operator`, `approver`, `admin` and `auditor`. The local development passw
 docker compose -f deploy/docker-compose.yml up --build
 ```
 Open http://localhost:4200.
+
+- Traces: http://localhost:16686 (service `langgate-api`)
+- Metrics: http://localhost:8000/metrics
 
 ## Run without Docker (SQLite)
 Backend (Python 3.11+):

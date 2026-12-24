@@ -1,9 +1,12 @@
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field
 
 from langgate_sdk import hitl_gate
+
+tracer = trace.get_tracer("langgate.agent")
 
 
 class RefundArgs(BaseModel):
@@ -42,11 +45,12 @@ def approval_gate_node(state: AgentState) -> AgentState:
         return {"status": "REJECTED", "result_message": decision.reason}
 
     final = RefundArgs.model_validate(decision.final_args or args.model_dump())
-    # A real payment/ERP call goes here (pass it an idempotency key).
-    return {
-        "status": "COMPLETED",
-        "result_message": f"Refunded {final.currency} {final.refund_amount:.2f}",
-    }
+    with tracer.start_as_current_span("tool.issue_refund"):
+        # A real payment/ERP call goes here (pass it an idempotency key).
+        return {
+            "status": "COMPLETED",
+            "result_message": f"Refunded {final.currency} {final.refund_amount:.2f}",
+        }
 
 
 def build_refund_graph(checkpointer):

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from langgraph.types import Command
 from sqlalchemy import select, update
 
-from . import audit, events, notify
+from . import audit, events, notify, telemetry
 from .db import HITLRequest, now_iso
 
 DEFAULT_SECONDS = {"CRITICAL": 15 * 60, "HIGH": 60 * 60, "MEDIUM": 4 * 3600, "LOW": 24 * 3600}
@@ -41,10 +41,11 @@ async def expire(state, row: HITLRequest):
     status = "EXPIRED"
     try:
         # Resume with REJECT so the workflow ends without running the tool.
-        await state.graph.ainvoke(
-            Command(resume={"action": "REJECT", "reviewer_id": "SYSTEM",
-                            "reason": REASON, "decided_at": now_iso()}),
-            {"configurable": {"thread_id": row.thread_id}})
+        with telemetry.span("workflow.expire", row.thread_id, request_id=row.id):
+            await state.graph.ainvoke(
+                Command(resume={"action": "REJECT", "reviewer_id": "SYSTEM",
+                                "reason": REASON, "decided_at": now_iso()}),
+                {"configurable": {"thread_id": row.thread_id}})
     except Exception as exc:
         status = "FAILED"
         await audit.append(state.sessions, request_id=row.id, thread_id=row.thread_id,

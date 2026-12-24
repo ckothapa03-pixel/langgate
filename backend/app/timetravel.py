@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
-from . import audit, events, notify
+from . import audit, events, notify, telemetry
 from .auth import require
 from .db import HITLRequest
 
@@ -77,8 +77,9 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
     if body.proposed_amount is not None:
         patch["proposed_amount"] = body.proposed_amount
     # Forking adds a new branch; the original checkpoints are kept.
-    fork = await state.graph.aupdate_state(target.config, patch, as_node="propose_refund")
-    await state.graph.ainvoke(None, fork)
+    with telemetry.span("workflow.rewind", thread_id, user=user):
+        fork = await state.graph.aupdate_state(target.config, patch, as_node="propose_refund")
+        await state.graph.ainvoke(None, fork)
 
     snapshot = await state.graph.aget_state({"configurable": {"thread_id": thread_id}})
     payload = snapshot.tasks[0].interrupts[0].value

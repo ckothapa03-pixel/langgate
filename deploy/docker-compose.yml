@@ -28,6 +28,11 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-webhook-secret}
     volumes: ["../tools:/tools:ro"]
 
+  # Traces. Kept in memory, so they are cleared when this container restarts.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:16686:16686"]
+
   api:
     build: { context: .., dockerfile: backend/Dockerfile }
     environment:
@@ -39,11 +44,13 @@ services:
       # Time limit for MEDIUM-risk requests (the demo refund), in seconds.
       SLA_MEDIUM_SECONDS: ${SLA_MEDIUM_SECONDS:-14400}
       # Alerts go to the local test receiver unless you set WEBHOOK_URL.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       WEBHOOK_URL: ${WEBHOOK_URL:-http://webhooks:9000}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-webhook-secret}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      jaeger: { condition: service_started }
     ports: ["127.0.0.1:8000:8000"]
 
   ui:

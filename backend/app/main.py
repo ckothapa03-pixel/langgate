@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, claims, events, guardrails, notify, recovery, sla, timetravel
+from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
 from .auth import require
 from .db import AuditLog, Base, Claim, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -105,7 +105,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         graph, sessions = request.app.state.graph, request.app.state.sessions
         thread_id = f"thr_{uuid.uuid4().hex[:12]}"
         config = {"configurable": {"thread_id": thread_id}}
-        await graph.ainvoke(body.model_dump(), config)
+        with telemetry.span("workflow.start", thread_id, user=user):
+            await graph.ainvoke(body.model_dump(), config)
 
         snapshot = await graph.aget_state(config)
         payload = snapshot.tasks[0].interrupts[0].value
@@ -239,11 +240,14 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 await db.commit()
 
         try:
-            output = await graph.ainvoke(
-                Command(resume={"action": body.action, "final_args": final,
-                                "reviewer_id": user, "reason": body.reason,
-                                "decided_at": now_iso()}),
-                {"configurable": {"thread_id": row.thread_id}})
+            with telemetry.span("workflow.resume", row.thread_id, request_id=request_id,
+                                checkpoint_id=row.checkpoint_id, action=body.action, user=user,
+                                waited_seconds=telemetry.seconds_since(row.created_at, now_iso())):
+                output = await graph.ainvoke(
+                    Command(resume={"action": body.action, "final_args": final,
+                                    "reviewer_id": user, "reason": body.reason,
+                                    "decided_at": now_iso()}),
+                    {"configurable": {"thread_id": row.thread_id}})
         except Exception as exc:
             await finish("FAILED")
             await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
@@ -291,6 +295,13 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     async def verify_audit(request: Request, user: str = Depends(require("ADMIN", "AUDITOR"))):
         return await audit.verify(request.app.state.sessions)
 
+    # Counts only, no order data. nginx proxies /api/ alone, so the web app does not expose it.
+    @app.get("/metrics")
+    async def metrics(request: Request):
+        return Response(await telemetry.metrics_text(request.app.state.sessions),
+                        media_type="text/plain; version=0.0.4")
+
+    telemetry.setup_tracing(app)
     return app
 
 
