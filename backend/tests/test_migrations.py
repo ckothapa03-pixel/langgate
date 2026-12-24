@@ -1,0 +1,36 @@
+import sqlite3
+
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+
+from app import migrate
+from app.db import Base
+from app.main import create_app
+from test_api import APPROVER, decide, start
+
+
+def test_migrations_match_the_models():
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        migrate.upgrade(conn)
+        assert compare_metadata(MigrationContext.configure(conn, opts={
+            "include_object": lambda obj, name, kind, reflected, other: name != "alembic_version"
+        }), Base.metadata) == []
+
+
+def test_old_database_is_upgraded_without_losing_data(tmp_path):
+    with TestClient(create_app(str(tmp_path))) as c:
+        rid = start(c)
+        decide(c, rid, "APPROVE")
+    # Turn it back into a database from before migrations existed.
+    db = sqlite3.connect(tmp_path / "langgate.db")
+    db.execute("ALTER TABLE hitl_requests DROP COLUMN decided_at")
+    db.execute("DROP TABLE alembic_version")
+    db.commit()
+    db.close()
+
+    with TestClient(create_app(str(tmp_path))) as c:
+        row = c.get(f"/api/v1/requests/{rid}", headers=APPROVER).json()
+        assert row["status"] == "APPROVED" and row["decided_at"]

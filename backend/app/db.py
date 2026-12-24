@@ -35,10 +35,11 @@ class HITLRequest(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, default=None)
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+    decided_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0002
 
 
 class Claim(Base):
-    """A separate table, so existing databases need no column migration."""
+    """Who is working on a pending request, and until when."""
 
     __tablename__ = "claims"
 

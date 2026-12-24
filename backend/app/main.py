@@ -17,8 +17,9 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
+from . import migrate
 from .auth import require
-from .db import AuditLog, Base, Claim, HITLRequest, now_iso
+from .db import AuditLog, Claim, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
 
 
@@ -81,7 +82,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         url = os.getenv("DATABASE_URL")
         engine = create_async_engine(url or f"sqlite+aiosqlite:///{data_dir}/langgate.db")
         async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(migrate.upgrade)
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
             app.state.graph = build_refund_graph(saver)
@@ -236,7 +237,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             async with sessions() as db:
                 await db.execute(update(HITLRequest).where(HITLRequest.id == request_id).values(
                     status=status, final_args=None if body.action == "REJECT" else final,
-                    decided_by=user, decision_reason=body.reason))
+                    decided_by=user, decision_reason=body.reason,
+                    decided_at=now_iso()))
                 await db.commit()
 
         try:

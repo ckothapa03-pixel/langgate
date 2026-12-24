@@ -18,6 +18,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Background recovery for approvals interrupted by a crash (never re-runs the action)
 - Hash-chained, tamper-evident audit log with verification and CSV export
 - OpenTelemetry traces in Jaeger, and Prometheus metrics at `/metrics`
+- Alembic database migrations, applied automatically at startup
 - JWT login with an HttpOnly refresh cookie and role-based access
 - Live queue updates with Server-Sent Events and Redis Pub/Sub
 
@@ -51,6 +52,10 @@ npm start
 ```
 Run tests with `pytest` inside `backend`.
 
+## Changing the database
+Edit `backend/app/db.py`, then from `backend` run
+`alembic revision --autogenerate -m "what changed"`, check the new file in
+`app/migrations/versions`, and restart the API.
+
 ## Status
 Early development. Users are demo accounts, so do not deploy it.
-Planned: database migrations.

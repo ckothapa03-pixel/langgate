@@ -53,7 +53,7 @@ async def expire(state, row: HITLRequest):
 
     async with state.sessions() as db:
         await db.execute(update(HITLRequest).where(HITLRequest.id == row.id).values(
-            status=status, decided_by="SYSTEM", decision_reason=REASON))
+            status=status, decided_by="SYSTEM", decision_reason=REASON, decided_at=now_iso()))
         await db.commit()
     await events.publish(state.broker, "REQUEST_UPDATED", row.id)
     notify.alert("SLA_BREACHED", row)
