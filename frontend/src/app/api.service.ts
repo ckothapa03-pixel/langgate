@@ -22,6 +22,12 @@ export interface HitlRequest {
   args_json_schema: { properties: Record<string, FieldSchema> };
   editable_fields: string[];
   decision_reason: string | null;
+  decided_by: string | null;
+}
+
+export interface GraphNode {
+  id: string;
+  state: 'done' | 'paused' | 'pending' | 'rejected';
 }
 
 export interface Decision {
@@ -37,6 +43,10 @@ export class ApiService {
 
   list() {
     return this.http.get<HitlRequest[]>('/api/v1/requests');
+  }
+
+  graph(id: string) {
+    return this.http.get<{ nodes: GraphNode[] }>(`/api/v1/requests/${id}/graph`);
   }
 
   startDemo(orderId: string, amount: number) {

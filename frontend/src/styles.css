@@ -22,3 +22,13 @@ header div { display: flex; gap: 10px; align-items: center; }
 .login { max-width: 340px; margin: 80px auto; background: #fff; border: 1px solid #dfe3e8; border-radius: 8px; padding: 24px; }
 .login label { grid-template-columns: 1fr; }
 input[type=password] { padding: 6px 8px; border: 1px solid #c7ccd4; border-radius: 6px; }
+.graph { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0 0 16px; }
+.graph li { border: 2px solid #c7ccd4; border-radius: 6px; padding: 6px 10px; }
+.graph li:not(:last-child)::after { content: ' →'; color: #6b7280; }
+.graph li.done { border-color: #16a34a; background: #f0fdf4; }
+.graph li.paused { border-color: #d97706; background: #fffbeb; animation: pulse 1.4s infinite; }
+.graph li.rejected { border-color: #dc2626; background: #fef2f2; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgb(217 119 6 / 20%); } }
+table { border-collapse: collapse; width: 100%; margin-bottom: 14px; }
+th, td { border: 1px solid #dfe3e8; padding: 6px 8px; text-align: left; }
+tr.changed td { background: #fef3c7; }

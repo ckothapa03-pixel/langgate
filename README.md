@@ -8,7 +8,8 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 ## Features
 - `hitl_gate()` SDK built on LangGraph `interrupt()`
 - Review form generated from the tool's JSON Schema
-- Server-side guardrails and read-only fields
+- Server-side guardrails configured in `backend/app/policies.json`, and read-only fields
+- Workflow graph, before/after comparison and decision history
 - Version check and idempotency key to prevent double execution
 - Hash-chained, tamper-evident audit log
 - JWT login with an HttpOnly refresh cookie and role-based access

@@ -3,12 +3,13 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { ApiService, HitlRequest } from './api.service';
 import { AuthService } from './auth.service';
 import { EventsService } from './events.service';
+import { GraphView } from './graph-view';
 import { Login } from './login';
 import { Review } from './review';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login],
+  imports: [Review, Login, GraphView],
   template: `
     @if (auth.user(); as user) {
     <header>
@@ -36,6 +37,15 @@ import { Review } from './review';
         } @empty {
           <p>Nothing waiting. Create a demo refund.</p>
         }
+
+        <h2>Recently decided</h2>
+        @for (r of decided(); track r.id) {
+          <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
+            <b>{{ r.status }}</b> {{ r.summary }}
+          </button>
+        } @empty {
+          <p>No decisions yet.</p>
+        }
       </section>
 
       <section>
@@ -44,6 +54,7 @@ import { Review } from './review';
         }
         <!-- tracking by id gives each request a fresh form -->
         @for (r of selected() ? [selected()!] : []; track r.id) {
+          <app-graph [requestId]="r.id" [status]="statusOf(r)" />
           <app-review [request]="r" (done)="finished($event)" />
         } @empty {
           <p>Select a request to review.</p>
@@ -59,7 +70,13 @@ export class App {
   private api = inject(ApiService);
   readonly auth = inject(AuthService);
 
-  readonly pending = signal<HitlRequest[]>([]);
+  private readonly all = signal<HitlRequest[]>([]);
+  readonly pending = computed(() => this.all().filter((r) => r.status === 'PENDING'));
+  readonly decided = computed(() =>
+    this.all()
+      .filter((r) => r.status !== 'PENDING' && r.status !== 'RESUMING')
+      .slice(0, 8),
+  );
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
 
@@ -69,7 +86,7 @@ export class App {
   // True when the open request was decided elsewhere.
   readonly stale = computed(() => {
     const open = this.selected();
-    return !!open && !this.pending().some((r) => r.id === open.id);
+    return open?.status === 'PENDING' && this.statusOf(open) !== 'PENDING';
   });
 
   constructor() {
@@ -81,17 +98,21 @@ export class App {
     });
   }
 
+  statusOf(request: HitlRequest) {
+    return this.all().find((r) => r.id === request.id)?.status ?? request.status;
+  }
+
   signOut() {
     this.auth.logout();
     this.selected.set(null);
-    this.pending.set([]);
+    this.all.set([]);
     this.message.set('');
   }
 
   refresh() {
     if (!this.auth.user()) return;
     this.api.list().subscribe({
-      next: (all) => this.pending.set(all.filter((r) => r.status === 'PENDING')),
+      next: (all) => this.all.set(all),
       error: () => this.message.set('Cannot reach the server. Is uvicorn running?'),
     });
   }

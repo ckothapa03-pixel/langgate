@@ -65,6 +65,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
             app.state.graph = build_refund_graph(saver)
             app.state.broker = events.create_broker()
+            app.state.policies = guardrails.load_policies()
             yield
             await app.state.broker.close()
         await engine.dispose()
@@ -117,6 +118,33 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             raise HTTPException(404, "Request not found")
         return as_dict(row)
 
+    @app.get("/api/v1/requests/{request_id}/graph")
+    async def get_request_graph(request_id: str, request: Request,
+                                user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
+        """The workflow's nodes and edges, with where this run currently is."""
+        async with request.app.state.sessions() as db:
+            row = await db.get(HITLRequest, request_id)
+        if not row:
+            raise HTTPException(404, "Request not found")
+        graph = request.app.state.graph
+        config = {"configurable": {"thread_id": row.thread_id}}
+        history = [s async for s in graph.aget_state_history(config)]  # newest first
+        visited = {name for snapshot in history for name in snapshot.next}
+        finished = bool(history) and not history[0].next
+        gate = {"APPROVED": "done", "EDITED": "done", "REJECTED": "rejected",
+                "FAILED": "rejected"}.get(row.status, "paused")
+
+        def state(name: str) -> str:
+            if name == row.node_name:
+                return gate
+            if name == "__end__":
+                return "done" if finished else "pending"
+            return "done" if name in visited else "pending"
+
+        drawing = graph.get_graph()
+        return {"nodes": [{"id": n, "state": state(n)} for n in drawing.nodes],
+                "edges": [{"source": e.source, "target": e.target} for e in drawing.edges]}
+
     @app.post("/api/v1/requests/{request_id}/decide")
     async def decide(request_id: str, body: DecidePayload, request: Request,
                      idempotency_key: str = Header(..., alias="Idempotency-Key"),
@@ -136,14 +164,16 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             if not body.modified_args:
                 raise HTTPException(422, "modified_args is required")
             final = body.modified_args
-            errors = guardrails.check(row.tool_name, row.args_json_schema,
-                                      row.editable_fields, row.proposed_args, final)
-            if errors:
-                raise HTTPException(400, errors)
         else:
             if body.modified_args is not None:
                 raise HTTPException(422, "modified_args is only allowed with EDIT_AND_APPROVE")
             final = row.proposed_args
+        if body.action != "REJECT":  # limits apply to plain approvals too
+            errors = guardrails.check(request.app.state.policies, row.tool_name,
+                                      row.args_json_schema, row.editable_fields,
+                                      row.proposed_args, final)
+            if errors:
+                raise HTTPException(400, errors)
 
         async with sessions() as db:
             result = await db.execute(

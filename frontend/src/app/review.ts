@@ -28,13 +28,34 @@ import { AuthService } from './auth.service';
           } @else {
             <input type="text" [formControlName]="field.key" />
           }
-          @if (changed(field.key)) {
-            <small class="changed">was {{ request().proposed_args[field.key] }}</small>
-          }
         </label>
       }
     </form>
 
+    <h3>Before and after</h3>
+    <table>
+      <tr>
+        <th>Field</th>
+        <th>Agent proposed</th>
+        <th>{{ open() ? 'Your version' : 'Final' }}</th>
+      </tr>
+      @for (field of fields; track field.key) {
+        <tr [class.changed]="changed(field.key)">
+          <td>{{ field.schema.title ?? field.key }}</td>
+          <td>{{ request().proposed_args[field.key] }}</td>
+          <td>{{ request().status === 'REJECTED' ? 'not executed' : value(field.key) }}</td>
+        </tr>
+      }
+    </table>
+
+    @if (!open()) {
+      <p>
+        <b>{{ request().status }}</b> by {{ request().decided_by ?? '...' }}
+        @if (request().decision_reason) {
+          : {{ request().decision_reason }}
+        }
+      </p>
+    } @else {
     <label>
       <span>Reason</span>
       <input
@@ -56,6 +77,7 @@ import { AuthService } from './auth.service';
       <button class="reject" [disabled]="busy()" (click)="submit(true, reason.value)">Reject</button>
     } @else {
       <p>Your role can view requests but not decide them.</p>
+    }
     }
   `,
 })
@@ -79,11 +101,20 @@ export class Review implements OnInit {
       key,
       schema,
     }));
+    const shown = r.final_args ?? r.proposed_args;
     for (const { key } of this.fields) {
-      const control = new FormControl<FieldValue>(r.proposed_args[key], Validators.required);
+      const control = new FormControl<FieldValue>(shown[key], Validators.required);
       this.form.addControl(key, control);
-      if (!this.auth.canDecide() || !r.editable_fields.includes(key)) control.disable();
+      if (!this.open() || !this.auth.canDecide() || !r.editable_fields.includes(key)) control.disable();
     }
+  }
+
+  open() {
+    return this.request().status === 'PENDING';
+  }
+
+  value(key: string) {
+    return this.form.controls[key].value;
   }
 
   changed(key: string) {

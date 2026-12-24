@@ -128,3 +128,23 @@ def test_bad_tokens_and_old_headers_are_refused(client):
 
 def test_stream_needs_login(client):
     assert client.get("/api/v1/events/stream").status_code == 401
+
+
+def test_graph_shows_where_the_run_is(client):
+    def states(rid):
+        body = client.get(f"/api/v1/requests/{rid}/graph", headers=APPROVER).json()
+        return [n["state"] for n in body["nodes"]]
+
+    rid = start(client)
+    assert states(rid) == ["done", "done", "paused", "pending"]
+    decide(client, rid, "APPROVE")
+    assert states(rid) == ["done", "done", "done", "done"]
+    rid = start(client)
+    decide(client, rid, "REJECT", reason="no")
+    assert states(rid) == ["done", "done", "rejected", "done"]
+
+
+def test_cap_applies_to_plain_approval_but_reject_still_works(client):
+    rid = start(client, 20000)
+    assert decide(client, rid, "APPROVE").status_code == 400
+    assert decide(client, rid, "REJECT", reason="over the cap").status_code == 200
