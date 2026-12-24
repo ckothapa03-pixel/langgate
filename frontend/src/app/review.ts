@@ -43,7 +43,7 @@ import { AuthService } from './auth.service';
         <tr [class.changed]="changed(field.key)">
           <td>{{ field.schema.title ?? field.key }}</td>
           <td>{{ request().proposed_args[field.key] }}</td>
-          <td>{{ request().status === 'REJECTED' ? 'not executed' : value(field.key) }}</td>
+          <td>{{ ['REJECTED', 'EXPIRED'].includes(request().status) ? 'not executed' : value(field.key) }}</td>
         </tr>
       }
     </table>

@@ -1,5 +1,5 @@
 // The page: pending queue on the left, review form on the right.
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { ApiService, HitlRequest } from './api.service';
 import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
@@ -42,6 +42,7 @@ import { Review } from './review';
         @for (r of pending(); track r.id) {
           <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
             <b [class]="r.risk_level">{{ r.risk_level }}</b> {{ r.summary }}
+            <small class="timer">{{ timeLeft(r) }}</small>
           </button>
         } @empty {
           <p>Nothing waiting. Create a demo refund.</p>
@@ -90,6 +91,7 @@ export class App {
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
   readonly showAudit = signal(false);
+  private readonly now = signal(Date.now());
 
   private events = inject(EventsService);
   private username = computed(() => this.auth.user()?.username);
@@ -102,11 +104,21 @@ export class App {
 
   constructor() {
     this.auth.restore(); // stay signed in after a page reload
+    const clock = setInterval(() => this.now.set(Date.now()), 1000);
+    inject(DestroyRef).onDestroy(() => clearInterval(clock));
     effect((onCleanup) => {
       if (this.username()) {
         onCleanup(untracked(() => this.events.listen(() => this.refresh())));
       }
     });
+  }
+
+  timeLeft(request: HitlRequest) {
+    const seconds = Math.floor((Date.parse(request.sla_deadline) - this.now()) / 1000);
+    if (seconds <= 0) return 'Time limit passed';
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    return hours ? `${hours}h ${minutes}m left` : `${minutes}m ${seconds % 60}s left`;
   }
 
   statusOf(request: HitlRequest) {

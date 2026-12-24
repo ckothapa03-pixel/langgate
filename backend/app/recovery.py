@@ -10,12 +10,12 @@ import time
 
 from sqlalchemy import select, update
 
-from . import audit, events
+from . import audit, events, sla
 from .db import AuditLog, HITLRequest
 
 STUCK_AFTER = float(os.getenv("STUCK_AFTER_SECONDS", "120"))
 CHECK_EVERY = 30
-DECISIONS = ("APPROVED", "EDITED", "REJECTED")
+DECISIONS = ("APPROVED", "EDITED", "REJECTED", "EXPIRED")
 log = logging.getLogger("langgate.recovery")
 
 
@@ -75,6 +75,7 @@ async def run(state):
     while True:
         try:
             await sweep(state, first_seen)
+            await sla.sweep(state)
         except Exception:
             log.exception("Recovery sweep failed")
         await asyncio.sleep(CHECK_EVERY)

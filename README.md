@@ -11,6 +11,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Server-side guardrails configured in `backend/app/policies.json`, and read-only fields
 - Workflow graph, before/after comparison and decision history
 - Version check and idempotency key to prevent double execution
+- Time limits per risk level; overdue requests expire without running
 - Background recovery for approvals interrupted by a crash (never re-runs the action)
 - Hash-chained, tamper-evident audit log with verification and CSV export
 - JWT login with an HttpOnly refresh cookie and role-based access

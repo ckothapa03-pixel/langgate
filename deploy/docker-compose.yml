@@ -29,6 +29,8 @@ services:
       # Local defaults. Override them in your shell or an .env file.
       DEMO_PASSWORD: ${DEMO_PASSWORD:-langgate-dev}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      # Time limit for MEDIUM-risk requests (the demo refund), in seconds.
+      SLA_MEDIUM_SECONDS: ${SLA_MEDIUM_SECONDS:-14400}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

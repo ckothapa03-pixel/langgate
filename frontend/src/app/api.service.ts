@@ -23,6 +23,7 @@ export interface HitlRequest {
   editable_fields: string[];
   decision_reason: string | null;
   decided_by: string | null;
+  sla_deadline: string;
 }
 
 export interface AuditEvent {

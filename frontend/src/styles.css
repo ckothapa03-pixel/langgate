@@ -34,3 +34,4 @@ th, td { border: 1px solid #dfe3e8; padding: 6px 8px; text-align: left; }
 tr.changed td { background: #fef3c7; }
 .toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
 p.error { margin: 8px 0; }
+.timer { display: block; color: #6b7280; margin-top: 2px; }

@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, events, guardrails, recovery
+from . import audit, auth, events, guardrails, recovery, sla
 from .auth import require
 from .db import AuditLog, Base, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -52,6 +52,10 @@ async def open_checkpointer(database_url: str | None, data_dir: str):
     async with AsyncPostgresSaver.from_conn_string(pg_url) as saver:
         await saver.setup()  # creates the checkpoint tables if missing
         yield saver
+
+
+def with_deadline(row) -> dict:
+    return {**as_dict(row), "sla_deadline": sla.deadline(row).isoformat()}
 
 
 def to_csv(rows: list[dict]) -> str:
@@ -127,7 +131,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             query = query.where(HITLRequest.risk_level == risk_level)
         async with request.app.state.sessions() as db:
             rows = await db.scalars(query.limit(max(1, min(limit, 200))))
-            return [as_dict(r) for r in rows]
+            return [with_deadline(r) for r in rows]
 
     @app.get("/api/v1/requests/{request_id}")
     async def get_request(request_id: str, request: Request,
@@ -136,7 +140,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             row = await db.get(HITLRequest, request_id)
         if not row:
             raise HTTPException(404, "Request not found")
-        return as_dict(row)
+        return with_deadline(row)
 
     @app.get("/api/v1/requests/{request_id}/graph")
     async def get_request_graph(request_id: str, request: Request,
@@ -152,7 +156,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         visited = {name for snapshot in history for name in snapshot.next}
         finished = bool(history) and not history[0].next
         gate = {"APPROVED": "done", "EDITED": "done", "REJECTED": "rejected",
-                "FAILED": "rejected"}.get(row.status, "paused")
+                "FAILED": "rejected", "EXPIRED": "rejected"}.get(row.status, "paused")
 
         def state(name: str) -> str:
             if name == row.node_name:
@@ -176,6 +180,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             raise HTTPException(404, "Request not found")
         if row.idempotency_key == idempotency_key:  # safe client retry
             return {"request_id": row.id, "status": row.status, "replayed": True}
+
+        if row.status == "PENDING" and sla.overdue(row):
+            raise HTTPException(409, "The time limit for this request has passed")
 
         # Validate everything BEFORE locking, so a bad edit leaves the item PENDING.
         if body.action != "APPROVE" and not body.reason.strip():
