@@ -16,9 +16,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, events, guardrails, notify, recovery, sla, timetravel
+from . import audit, auth, claims, events, guardrails, notify, recovery, sla, timetravel
 from .auth import require
-from .db import AuditLog, Base, HITLRequest, now_iso
+from .db import AuditLog, Base, Claim, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
 
 
@@ -97,6 +97,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app = FastAPI(title="LangGate", lifespan=lifespan)
     app.include_router(auth.router)
     app.include_router(timetravel.router)
+    app.include_router(claims.router)
 
     @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
     async def start_run(body: RunPayload, request: Request,
@@ -133,7 +134,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             query = query.where(HITLRequest.risk_level == risk_level)
         async with request.app.state.sessions() as db:
             rows = await db.scalars(query.limit(max(1, min(limit, 200))))
-            return [with_deadline(r) for r in rows]
+            active = {c.request_id: c for c in await db.scalars(
+                select(Claim).where(Claim.expires_at > time.time()))}
+            return [{**with_deadline(r),
+                     "claimed_by": c.claimed_by if (c := active.get(r.id)) else None,
+                     "claim_expires_at": c.expires_at if c else None} for r in rows]
 
     @app.get("/api/v1/requests/{request_id}")
     async def get_request(request_id: str, request: Request,
@@ -208,12 +213,13 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             result = await db.execute(
                 update(HITLRequest)
                 .where(HITLRequest.id == request_id, HITLRequest.status == "PENDING",
-                       HITLRequest.version == body.version)
+                       HITLRequest.version == body.version,
+                       ~claims.held_by_someone_else(request_id, user))
                 .values(status="RESUMING", version=HITLRequest.version + 1,
                         idempotency_key=idempotency_key))
             await db.commit()
         if result.rowcount != 1:
-            raise HTTPException(409, "Already processed or version mismatch")
+            raise HTTPException(409, "Already processed, claimed by someone else, or out of date")
         await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
 
         # Record the decision before the tool can run.

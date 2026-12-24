@@ -25,6 +25,8 @@ export interface HitlRequest {
   decision_reason: string | null;
   decided_by: string | null;
   sla_deadline: string;
+  claimed_by: string | null;
+  claim_expires_at: number | null; // seconds since 1970
 }
 
 export interface AuditEvent {
@@ -97,6 +99,14 @@ export class ApiService {
       reason,
       proposed_amount: amount,
     });
+  }
+
+  claim(id: string) {
+    return this.http.post(`/api/v1/requests/${id}/claim`, {});
+  }
+
+  release(id: string) {
+    return this.http.post(`/api/v1/requests/${id}/release`, {});
   }
 
   startDemo(orderId: string, amount: number) {

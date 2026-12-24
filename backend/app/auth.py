@@ -6,7 +6,7 @@ import secrets
 import time
 
 import jwt
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
@@ -60,12 +60,14 @@ def seconds_left(token: str) -> float:
 def require(*roles: str):
     bearer = HTTPBearer(auto_error=False)
 
-    def dependency(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+    def dependency(request: Request,
+                   creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
         if not creds:
             raise HTTPException(401, "Not signed in")
         user = read_token(creds.credentials, "access")
         if user.role not in roles:
             raise HTTPException(403, "Insufficient role")
+        request.state.role = user.role
         return user.username
     return dependency
 

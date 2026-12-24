@@ -44,7 +44,12 @@ import { Review } from './review';
         @for (r of pending(); track r.id) {
           <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
             <b [class]="r.risk_level">{{ r.risk_level }}</b> {{ r.summary }}
-            <small class="timer">{{ timeLeft(r) }}</small>
+            <small class="timer">
+              {{ timeLeft(r) }}
+              @if (claimer(r); as who) {
+                · claimed by {{ who }}
+              }
+            </small>
           </button>
         } @empty {
           <p>Nothing waiting. Create a demo refund.</p>
@@ -66,6 +71,18 @@ import { Review } from './review';
         }
         <!-- tracking by id gives each request a fresh form -->
         @for (r of selected() ? [selected()!] : []; track r.id) {
+          @if (statusOf(r) === 'PENDING' && auth.canDecide()) {
+            <p>
+              @if (claimer(r); as who) {
+                Claimed by <b>{{ who }}</b>
+                @if (who === auth.user()?.username || auth.user()?.role === 'ADMIN') {
+                  <button (click)="release(r)">Release</button>
+                }
+              } @else {
+                <button (click)="claim(r)">Claim</button>
+              }
+            </p>
+          }
           <app-graph [requestId]="r.id" [status]="statusOf(r)" />
           <app-review [request]="r" (done)="finished($event)" />
           @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
@@ -124,6 +141,28 @@ export class App {
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor((seconds % 3600) / 60);
     return hours ? `${hours}h ${minutes}m left` : `${minutes}m ${seconds % 60}s left`;
+  }
+
+  // The current claimer, ignoring claims that have run out.
+  claimer(request: HitlRequest) {
+    const live = this.all().find((r) => r.id === request.id);
+    return live?.claim_expires_at && live.claim_expires_at * 1000 > this.now()
+      ? live.claimed_by
+      : null;
+  }
+
+  claim(request: HitlRequest) {
+    this.api.claim(request.id).subscribe({
+      next: () => this.refresh(),
+      error: () => this.message.set('Could not claim it. Someone else may have it.'),
+    });
+  }
+
+  release(request: HitlRequest) {
+    this.api.release(request.id).subscribe({
+      next: () => this.refresh(),
+      error: () => this.message.set('Could not release it.'),
+    });
   }
 
   statusOf(request: HitlRequest) {

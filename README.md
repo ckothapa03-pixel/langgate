@@ -10,6 +10,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Review form generated from the tool's JSON Schema
 - Server-side guardrails configured in `backend/app/policies.json`, and read-only fields
 - Workflow graph, before/after comparison and decision history
+- Claim and release, so two reviewers do not work on the same request
 - Version check and idempotency key to prevent double execution
 - Time limits per risk level; overdue requests expire without running
 - Checkpoint history, and safe reopening of rejected or expired requests

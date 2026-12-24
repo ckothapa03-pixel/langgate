@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Integer, String, Text
+from sqlalchemy import JSON, Float, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -35,6 +35,16 @@ class HITLRequest(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, default=None)
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+
+
+class Claim(Base):
+    """A separate table, so existing databases need no column migration."""
+
+    __tablename__ = "claims"
+
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    claimed_by: Mapped[str] = mapped_column(String(128))
+    expires_at: Mapped[float] = mapped_column(Float)
 
 
 class AuditLog(Base):
