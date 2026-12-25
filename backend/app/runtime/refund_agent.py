@@ -21,6 +21,8 @@ class RefundArgs(BaseModel):
 class AgentState(TypedDict, total=False):
     order_id: str
     proposed_amount: float
+    complaint: str  # only set when an LLM made the proposal
+    ai_reason: str
     status: str
     result_message: str
 
@@ -39,7 +41,8 @@ def approval_gate_node(state: AgentState) -> AgentState:
         risk_level="HIGH" if args.refund_amount > 500 else "MEDIUM",
         summary=f"Issue {args.currency} {args.refund_amount:.2f} refund for {args.order_id}",
         editable_fields=["refund_amount", "notify_customer"],
-        context_snapshot={"order_id": args.order_id},
+        context_snapshot={"order_id": args.order_id,
+                          **{k: state[k] for k in ("complaint", "ai_reason") if state.get(k)}},
     )
     if decision.action == "REJECT":
         return {"status": "REJECTED", "result_message": decision.reason}

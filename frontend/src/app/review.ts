@@ -11,6 +11,11 @@ import { AuthService } from './auth.service';
   template: `
     <h2>{{ request().summary }}</h2>
 
+    @if (request().context_snapshot.complaint; as complaint) {
+      <blockquote>{{ complaint }}</blockquote>
+      <p><b>AI reading:</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>
+    }
+
     <form [formGroup]="form">
       @for (field of fields; track field.key) {
         <label>

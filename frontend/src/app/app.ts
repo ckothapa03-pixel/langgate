@@ -48,6 +48,17 @@ import { Users } from './users';
     } @else {
     <main>
       <section>
+        @if (auth.canStart()) {
+          <h2>New complaint</h2>
+          <textarea
+            #complaint
+            rows="3"
+            placeholder="Order CSO-12345: my laptop battery failed, please refund Rs 800."
+          ></textarea>
+          <button [disabled]="reading()" (click)="readComplaint(complaint)">
+            {{ reading() ? 'Reading...' : 'Ask AI to propose a refund' }}
+          </button>
+        }
         <h2>Pending ({{ pending().length }})</h2>
         @for (r of pending(); track r.id) {
           <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
@@ -120,6 +131,7 @@ export class App {
   );
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
+  readonly reading = signal(false);
   readonly view = signal<'queue' | 'audit' | 'users'>('queue');
   private readonly now = signal(Date.now());
 
@@ -202,6 +214,27 @@ export class App {
     this.api.startDemo(order, amount).subscribe(() => {
       this.message.set('');
       this.refresh();
+    });
+  }
+
+  readComplaint(box: HTMLTextAreaElement) {
+    const text = box.value.trim();
+    if (text.length < 10) {
+      this.message.set('Write the complaint first (at least 10 characters).');
+      return;
+    }
+    this.reading.set(true);
+    this.api.startFromComplaint(text).subscribe({
+      next: () => {
+        box.value = '';
+        this.reading.set(false);
+        this.message.set('');
+        this.refresh();
+      },
+      error: (e) => {
+        this.reading.set(false);
+        this.message.set(e.error?.detail ?? 'Could not reach the server.');
+      },
     });
   }
 

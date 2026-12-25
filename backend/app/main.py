@@ -17,7 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
-from . import migrate, users
+from . import llm, migrate, users
 from .auth import require
 from .db import AuditLog, Claim, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -26,6 +26,10 @@ from .runtime.refund_agent import build_refund_graph
 class RunPayload(BaseModel):
     order_id: str = Field(min_length=1)
     proposed_amount: float = Field(gt=0, le=50000)
+
+
+class ComplaintPayload(BaseModel):
+    complaint: str = Field(min_length=10, max_length=2000)
 
 
 class DecidePayload(BaseModel):
@@ -73,6 +77,10 @@ def to_csv(rows: list[dict]) -> str:
     return out.getvalue()
 
 
+def new_thread_id() -> str:
+    return f"thr_{uuid.uuid4().hex[:12]}"
+
+
 def create_app(data_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.getenv("LANGGATE_DATA", ".")
 
@@ -102,14 +110,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.include_router(claims.router)
     app.include_router(users.router)
 
-    @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
-    async def start_run(body: RunPayload, request: Request,
-                        user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
+    async def create_run(request: Request, thread_id: str, inputs: dict, user: str) -> dict:
         graph, sessions = request.app.state.graph, request.app.state.sessions
-        thread_id = f"thr_{uuid.uuid4().hex[:12]}"
         config = {"configurable": {"thread_id": thread_id}}
         with telemetry.span("workflow.start", thread_id, user=user):
-            await graph.ainvoke(body.model_dump(), config)
+            await graph.ainvoke(inputs, config)
 
         snapshot = await graph.aget_state(config)
         payload = snapshot.tasks[0].interrupts[0].value
@@ -126,6 +131,20 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         await events.publish(request.app.state.broker, "REQUEST_CREATED", row.id)
         notify.alert("REQUEST_CREATED", row)
         return {"thread_id": thread_id, "request_id": row.id, "status": row.status}
+
+    @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
+    async def start_run(body: RunPayload, request: Request,
+                        user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
+        return await create_run(request, new_thread_id(), body.model_dump(), user)
+
+    @app.post("/api/v1/workflows/warranty_refund_v1/from-complaint", status_code=201)
+    async def start_from_complaint(body: ComplaintPayload, request: Request,
+                                   user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
+        thread_id = new_thread_id()
+        proposal = await llm.propose_from_complaint(body.complaint, thread_id)
+        return await create_run(request, thread_id, {
+            "order_id": proposal.order_id, "proposed_amount": proposal.refund_amount,
+            "complaint": body.complaint, "ai_reason": proposal.reason}, user)
 
     @app.get("/api/v1/requests")
     async def list_requests(request: Request, status: str | None = None,

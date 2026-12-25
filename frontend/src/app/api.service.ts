@@ -22,6 +22,7 @@ export interface HitlRequest {
   final_args: Record<string, FieldValue> | null;
   args_json_schema: { properties: Record<string, FieldSchema> };
   editable_fields: string[];
+  context_snapshot: { complaint?: string; ai_reason?: string };
   decision_reason: string | null;
   decided_by: string | null;
   sla_deadline: string;
@@ -132,6 +133,10 @@ export class ApiService {
       order_id: orderId,
       proposed_amount: amount,
     });
+  }
+
+  startFromComplaint(complaint: string) {
+    return this.http.post('/api/v1/workflows/warranty_refund_v1/from-complaint', { complaint });
   }
 
   decide(id: string, decision: Decision, key: string) {

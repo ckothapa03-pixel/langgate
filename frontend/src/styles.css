@@ -36,3 +36,5 @@ tr.changed td { background: #fef3c7; }
 p.error { margin: 8px 0; }
 .timer { display: block; color: #6b7280; margin-top: 2px; }
 label[hidden] { display: none; }
+textarea { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px; border: 1px solid #c7ccd4; border-radius: 6px; font: inherit; }
+blockquote { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid #c7ccd4; background: #f6f7f9; white-space: pre-wrap; }

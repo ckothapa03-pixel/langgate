@@ -21,6 +21,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 ![User management](docs/screenshots/users.png)
 
 ## Features
+- An LLM reads a customer complaint and proposes the refund; a person approves it
 - `hitl_gate()` SDK built on LangGraph `interrupt()`
 - Review form generated from the tool's JSON Schema
 - Server-side guardrails configured in `backend/app/policies.json`, and read-only fields
@@ -54,6 +55,15 @@ Open http://localhost:4200.
 
 - Traces: http://localhost:16686 (service `langgate-api`)
 - Metrics: http://localhost:8000/metrics
+
+## AI model (optional)
+To create requests from complaint text, put your key in `deploy/.env` (ignored by Git):
+```
+LLM_API_KEY=your-key
+```
+The default is Gemini through its OpenAI-compatible API. Change `LLM_BASE_URL` and
+`LLM_MODEL` to use another provider. Do not send real customer data to a free tier.
+Without Docker, set `LLM_API_KEY` as an environment variable.
 
 ## Run without Docker (SQLite)
 Backend (Python 3.11+):
