@@ -38,7 +38,7 @@ import { Users } from './users';
     </header>
 
     @if (message()) {
-      <p class="message">{{ message() }}</p>
+      <p [class]="failed() ? 'alert' : 'message'">{{ message() }}</p>
     }
 
     @if (view() === 'audit' && auth.canAudit()) {
@@ -131,6 +131,7 @@ export class App {
   );
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
+  readonly failed = signal(false); // true shows the message in red
   readonly reading = signal(false);
   readonly view = signal<'queue' | 'audit' | 'users'>('queue');
   private readonly now = signal(Date.now());
@@ -174,15 +175,25 @@ export class App {
   claim(request: HitlRequest) {
     this.api.claim(request.id).subscribe({
       next: () => this.refresh(),
-      error: () => this.message.set('Could not claim it. Someone else may have it.'),
+      error: () => this.fail('Could not claim it. Someone else may have it.'),
     });
   }
 
   release(request: HitlRequest) {
     this.api.release(request.id).subscribe({
       next: () => this.refresh(),
-      error: () => this.message.set('Could not release it.'),
+      error: () => this.fail('Could not release it.'),
     });
+  }
+
+  private notify(text: string) {
+    this.failed.set(false);
+    this.message.set(text);
+  }
+
+  private fail(text: string) {
+    this.failed.set(true);
+    this.message.set(text);
   }
 
   toggle(view: 'audit' | 'users') {
@@ -198,21 +209,21 @@ export class App {
     this.view.set('queue');
     this.selected.set(null);
     this.all.set([]);
-    this.message.set('');
+    this.notify('');
   }
 
   refresh() {
     if (!this.auth.user()) return;
     this.api.list().subscribe({
       next: (all) => this.all.set(all),
-      error: () => this.message.set('Cannot reach the server. Is uvicorn running?'),
+      error: () => this.fail('Cannot reach the server. Is uvicorn running?'),
     });
   }
 
   newDemo(amount: number) {
     const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
     this.api.startDemo(order, amount).subscribe(() => {
-      this.message.set('');
+      this.notify('');
       this.refresh();
     });
   }
@@ -220,7 +231,7 @@ export class App {
   readComplaint(box: HTMLTextAreaElement) {
     const text = box.value.trim();
     if (text.length < 10) {
-      this.message.set('Write the complaint first (at least 10 characters).');
+      this.fail('Write the complaint first (at least 10 characters).');
       return;
     }
     this.reading.set(true);
@@ -228,24 +239,24 @@ export class App {
       next: () => {
         box.value = '';
         this.reading.set(false);
-        this.message.set('');
+        this.notify('');
         this.refresh();
       },
       error: (e) => {
         this.reading.set(false);
-        this.message.set(e.error?.detail ?? 'Could not reach the server.');
+        this.fail(e.error?.detail ?? 'Could not reach the server.');
       },
     });
   }
 
   reopened(text: string) {
-    this.message.set(text);
+    this.notify(text);
     this.selected.set(null);
     this.refresh();
   }
 
   finished(result: string) {
-    this.message.set(`Done: ${result}`);
+    this.notify(`Done: ${result}`);
     this.selected.set(null);
     this.refresh();
   }

@@ -12,6 +12,10 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 
 ![Review screen](docs/screenshots/review.png)
 
+**Safety check:** a complaint with no amount creates nothing.
+
+![Blocked complaint](docs/screenshots/blocked.png)
+
 **Audit log:** every decision, with hash-chain verification.
 
 ![Audit log](docs/screenshots/audit-log.png)
