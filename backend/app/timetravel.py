@@ -87,7 +87,7 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
     payload = snapshot.tasks[0].interrupts[0].value
     payload.pop("gate_version")
     row = HITLRequest(thread_id=thread_id,
-                      checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], **payload)
+                      checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], created_by=user, **payload)
     async with state.sessions() as db:
         db.add(row)
         await db.commit()

@@ -15,6 +15,12 @@ def production() -> bool:
     return os.getenv("APP_ENV", "").strip().lower() == "production"
 
 
+def second_person_required() -> bool:
+    """Whether whoever created a request is barred from approving it."""
+    value = os.getenv("REQUIRE_SECOND_PERSON", "").strip().lower()
+    return value == "true" if value else production()
+
+
 def _stop(problems: list[str]):
     if problems:
         raise RuntimeError("Not safe to start in production:\n- " + "\n- ".join(problems))

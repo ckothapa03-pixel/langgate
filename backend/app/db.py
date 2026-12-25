@@ -31,6 +31,7 @@ class HITLRequest(Base):
     args_json_schema: Mapped[dict] = mapped_column(JSON)
     editable_fields: Mapped[list] = mapped_column(JSON)
     context_snapshot: Mapped[dict] = mapped_column(JSON)
+    created_by: Mapped[str | None] = mapped_column(String(128), default=None)  # migration 0008
     decided_by: Mapped[str | None] = mapped_column(String(128), default=None)
     decision_reason: Mapped[str | None] = mapped_column(Text, default=None)
     version: Mapped[int] = mapped_column(Integer, default=1)

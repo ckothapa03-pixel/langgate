@@ -69,6 +69,9 @@ Set `APP_ENV=production` and the API refuses to start until these are safe:
 | `WEBHOOK_SECRET` | your own |
 | `ADMIN_PASSWORD` | 12 or more characters; creates the first `admin` on an empty database |
 
+In production, nobody can approve a request they created; someone else has to. Set
+`REQUIRE_SECOND_PERSON=true` to try this rule in development.
+
 No demo users are created, and it will not start while an active account still uses the
 demo password. This mode does not provide HTTPS, backups or real payment and shipping
 integrations.

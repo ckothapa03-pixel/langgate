@@ -147,7 +147,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         payload.pop("gate_version")
         row = HITLRequest(thread_id=thread_id,
                           checkpoint_id=snapshot.config["configurable"]["checkpoint_id"],
-                          **payload)
+                          created_by=user, **payload)
         async with sessions() as db:
             db.add(row)
             await db.commit()
@@ -288,6 +288,13 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             if body.modified_args is not None:
                 raise HTTPException(422, "modified_args is only allowed with EDIT_AND_APPROVE")
             final = row.proposed_args
+        if body.action != "REJECT" and settings.second_person_required():
+            # The whole thread, so reopening a request does not get round the rule.
+            async with sessions() as db:
+                own = await db.scalar(select(HITLRequest.id).where(
+                    HITLRequest.thread_id == row.thread_id, HITLRequest.created_by == user).limit(1))
+            if own:
+                raise HTTPException(403, "You created this request, so someone else must approve it")
         if body.action != "REJECT":  # limits apply to plain approvals too
             current = await policies.load(sessions)
             errors = guardrails.check(current, row.tool_name,
