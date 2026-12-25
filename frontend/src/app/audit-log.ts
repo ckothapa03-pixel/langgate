@@ -33,6 +33,7 @@ import { ApiService, AuditEvent, Verification } from './api.service';
           <th>Time</th>
           <th>Event</th>
           <th>User</th>
+          <th>IP address</th>
           <th>Reason</th>
           <th>Hash</th>
         </tr>
@@ -42,12 +43,13 @@ import { ApiService, AuditEvent, Verification } from './api.service';
             <td>{{ e.created_at | date: 'd MMM, HH:mm:ss' }}</td>
             <td>{{ e.event_type }}</td>
             <td>{{ e.actor_id }}</td>
+            <td>{{ e.ip_address }}</td>
             <td>{{ e.reason }}</td>
             <td><code [title]="e.record_hash">{{ e.record_hash.slice(0, 10) }}</code></td>
           </tr>
         } @empty {
           <tr>
-            <td colspan="6">No events yet.</td>
+            <td colspan="7">No events yet.</td>
           </tr>
         }
       </table>

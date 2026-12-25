@@ -128,6 +128,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         await engine.dispose()
 
     app = FastAPI(title="LangGate", lifespan=lifespan)
+    app.add_middleware(audit.ClientIP)
     app.include_router(auth.router)
     app.include_router(timetravel.router)
     app.include_router(claims.router)

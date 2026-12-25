@@ -35,6 +35,7 @@ export interface AuditEvent {
   event_type: string;
   actor_id: string;
   reason: string | null;
+  ip_address: string | null;
   thread_id: string;
   record_hash: string;
   created_at: string;
