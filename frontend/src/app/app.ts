@@ -9,13 +9,14 @@ import { GraphView } from './graph-view';
 import { History } from './history';
 import { Login } from './login';
 import { Password } from './password';
+import { QueueFilters } from './queue-filters';
 import { Policies } from './policies';
 import { Review } from './review';
 import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password],
+  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters],
   template: `
     @if (auth.user(); as user) {
     <header>
@@ -74,32 +75,7 @@ import { Users } from './users';
           </button>
         }
         <h2>Pending ({{ pending().length }}{{ morePending() ? '+' : '' }})</h2>
-        <label>
-          <span>Search</span>
-          <input
-            #search
-            type="search"
-            placeholder="Order number or words"
-            [value]="searchText()"
-            (input)="searchFor(search.value)"
-          />
-        </label>
-        <label>
-          <span>Order</span>
-          <select #order (change)="sortBy(order.value)">
-            <option value="newest" [selected]="sort() === 'newest'">Newest first</option>
-            <option value="oldest" [selected]="sort() === 'oldest'">Oldest first</option>
-          </select>
-        </label>
-        <label>
-          <span>Risk</span>
-          <select #risk (change)="filterRisk(risk.value)">
-            <option value="">All</option>
-            @for (level of risks; track level) {
-              <option [value]="level" [selected]="level === riskFilter()">{{ level }}</option>
-            }
-          </select>
-        </label>
+        <app-queue-filters (changed)="applyFilters($event)" />
         @for (r of pending(); track r.id) {
           <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
             <b [class]="r.risk_level">{{ r.risk_level }}</b> {{ r.summary }}
@@ -111,7 +87,7 @@ import { Users } from './users';
             </small>
           </button>
         } @empty {
-          <p>{{ searchText() ? 'No pending request matches.' : 'Nothing waiting. Create a demo refund.' }}</p>
+          <p>{{ filtered() ? 'No pending request matches.' : 'Nothing waiting. Create a demo refund.' }}</p>
         }
 
         <h2>Recently decided</h2>
@@ -170,11 +146,10 @@ export class App {
   readonly decided = computed(() =>
     this.all().filter((r) => r.status !== 'PENDING' && r.status !== 'RESUMING'),
   );
-  readonly risks = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
-  readonly riskFilter = signal('');
-  readonly searchText = signal('');
-  readonly sort = signal('newest');
-  private searchTimer?: ReturnType<typeof setTimeout>;
+  private readonly filters = signal<Record<string, string>>({});
+  readonly filtered = computed(() =>
+    Object.entries(this.filters()).some(([key, value]) => key !== 'sort' && value),
+  );
   readonly morePending = signal(false);
   readonly moreDecided = signal(false);
   private decidedLimit = 8;
@@ -265,8 +240,13 @@ export class App {
     if (!this.auth.user()) return;
     // Fetched separately, so decided requests never push pending ones off the list.
     forkJoin({
-      open: this.api.list('open', 200, this.riskFilter(), this.searchText(), this.sort()),
-      done: this.api.list('decided', this.decidedLimit, this.riskFilter(), this.searchText(), 'newest'),
+      open: this.api.list('open', 200, this.filters()),
+      // Time limits only apply to pending requests, and decided ones stay newest first.
+      done: this.api.list('decided', this.decidedLimit, {
+        ...this.filters(),
+        sla_status: '',
+        sort: 'newest',
+      }),
     }).subscribe({
       next: ({ open, done }) => {
         this.all.set([...(open.body ?? []), ...(done.body ?? [])]);
@@ -277,24 +257,9 @@ export class App {
     });
   }
 
-  filterRisk(risk: string) {
-    this.riskFilter.set(risk);
+  applyFilters(filters: Record<string, string>) {
+    this.filters.set(filters);
     this.selected.set(null);
-    this.refresh();
-  }
-
-  // Waits for a pause in typing, so each letter does not send a request.
-  searchFor(text: string) {
-    clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => {
-      this.searchText.set(text.trim());
-      this.selected.set(null);
-      this.refresh();
-    }, 300);
-  }
-
-  sortBy(sort: string) {
-    this.sort.set(sort);
     this.refresh();
   }
 

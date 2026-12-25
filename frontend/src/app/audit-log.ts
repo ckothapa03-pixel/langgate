@@ -9,6 +9,9 @@ import { ApiService, AuditEvent, Verification } from './api.service';
   template: `
     <section>
       <div class="toolbar">
+        <input #who type="text" placeholder="User" (change)="filter('actor_id', who.value)" />
+        <input #from type="date" title="From (UTC)" (change)="filter('from', from.value)" />
+        <input #to type="date" title="To (UTC)" (change)="filter('to', to.value)" />
         <button (click)="load()">Refresh</button>
         <button (click)="verify()">Verify hash chain</button>
         <button (click)="download()">Export CSV</button>
@@ -33,6 +36,7 @@ import { ApiService, AuditEvent, Verification } from './api.service';
           <th>Time</th>
           <th>Event</th>
           <th>User</th>
+          <th>Role</th>
           <th>IP address</th>
           <th>Reason</th>
           <th>Hash</th>
@@ -43,13 +47,14 @@ import { ApiService, AuditEvent, Verification } from './api.service';
             <td>{{ e.created_at | date: 'd MMM, HH:mm:ss' }}</td>
             <td>{{ e.event_type }}</td>
             <td>{{ e.actor_id }}</td>
+            <td>{{ e.actor_role }}</td>
             <td>{{ e.ip_address }}</td>
             <td>{{ e.reason }}</td>
             <td><code [title]="e.record_hash">{{ e.record_hash.slice(0, 10) }}</code></td>
           </tr>
         } @empty {
           <tr>
-            <td colspan="7">No events yet.</td>
+            <td colspan="8">No events yet.</td>
           </tr>
         }
       </table>
@@ -66,12 +71,20 @@ export class AuditLog implements OnInit {
     this.load();
   }
 
+  private params: Record<string, string> = {};
+
+  filter(key: string, value: string) {
+    const next = { ...this.params, [key]: value.trim() };
+    this.params = Object.fromEntries(Object.entries(next).filter(([, v]) => v));
+    this.load();
+  }
+
   private failed = () => this.error.set('Could not reach the server.');
 
   load() {
     this.error.set('');
     this.result.set(null);
-    this.api.auditLogs().subscribe({
+    this.api.auditLogs(this.params).subscribe({
       next: (events) => this.events.set([...events].reverse()), // newest first
       error: this.failed,
     });

@@ -3,13 +3,15 @@ import base64
 import csv
 import io
 import json
+import logging
 import os
 import time
 import uuid
+from datetime import date
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
@@ -17,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import actions, audit, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, telemetry, timetravel
+from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, telemetry, timetravel
 from . import llm, migrate, users
 from .redact import redact
 from . import policies
@@ -130,7 +132,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     logs.setup()
     app = FastAPI(title="LangGate", lifespan=lifespan)
-    app.add_middleware(audit.ClientIP)
+    app.add_middleware(audit.Caller)
     app.include_router(auth.router)
     app.include_router(timetravel.router)
     app.include_router(claims.router)
@@ -192,6 +194,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                             before: str | None = None, limit: int = 50,
                             q: str | None = None,
                             sort: Literal["newest", "oldest"] = "newest",
+                            workflow_name: str | None = None, tool_name: str | None = None,
+                            sla_status: Literal["breached", "due_soon"] | None = None,
+                            created_from: date | None = None, created_to: date | None = None,
                             user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
         """Newest first unless sort=oldest. `q` searches the summary. Pass the X-Next-Cursor response header back as `before` for more."""
         limit = max(1, min(limit, 200))
@@ -201,6 +206,13 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         if q and q.strip():
             # autoescape: % and _ typed by the user are ordinary characters.
             query = query.where(HITLRequest.summary.icontains(q.strip(), autoescape=True))
+        if workflow_name:
+            query = query.where(HITLRequest.workflow_name == workflow_name)
+        if tool_name:
+            query = query.where(HITLRequest.tool_name == tool_name)
+        if sla_status:
+            query = query.where(filters.by_time_limit(sla_status))
+        query = query.where(*filters.between(HITLRequest.created_at, created_from, created_to))
         if status:
             query = query.where(HITLRequest.status == status)
         if state:
@@ -303,6 +315,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                                       row.args_json_schema, row.editable_fields,
                                       row.proposed_args, final)
             if errors:
+                telemetry.counters["guardrail_blocks"] += 1
                 raise HTTPException(400, errors)
             message = guardrails.admin_needed(current, row.tool_name, final)
             if message and request.state.role != "ADMIN":
@@ -357,6 +370,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             raise HTTPException(500, "Graph resume failed")
 
         await finish(event)
+        await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
+                           event_type="RESUMED", actor_id=user,
+                           after_state={"workflow_status": output["status"]})
+        logging.getLogger("langgate.decisions").info(
+            "%s %s by %s", request_id, event, user, extra={"thread_id": row.thread_id})
         await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
         return {"request_id": request_id, "thread_id": row.thread_id, "status": event,
                 "graph_execution_status": output["status"],
@@ -382,10 +400,18 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/v1/audit-logs")
     async def audit_logs(request: Request, thread_id: str | None = None,
                          format: Literal["json", "csv"] = "json",
+                         actor_id: str | None = None, event_type: str | None = None,
+                         start: date | None = Query(None, alias="from"),
+                         end: date | None = Query(None, alias="to"),
                          user: str = Depends(require("ADMIN", "AUDITOR"))):
         query = select(AuditLog).order_by(AuditLog.seq_id)
         if thread_id:
             query = query.where(AuditLog.thread_id == thread_id)
+        if actor_id:
+            query = query.where(AuditLog.actor_id == actor_id)
+        if event_type:
+            query = query.where(AuditLog.event_type == event_type)
+        query = query.where(*filters.between(AuditLog.created_at, start, end))
         async with request.app.state.sessions() as db:
             rows = [as_dict(r) for r in await db.scalars(query)]
         if format == "csv":

@@ -13,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 
+from . import audit
 from .db import Account, RevokedSession
 
 # Random if unset: restarting the server then signs everyone out.
@@ -129,6 +130,7 @@ def require(*roles: str):
         if user.role not in roles:
             raise HTTPException(403, "Insufficient role")
         request.state.role = user.role
+        audit.actor_role.set(user.role)
         return user.username
     return dependency
 

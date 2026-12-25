@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
 import json
+import re
+import uuid
 from contextvars import ContextVar
 
 from sqlalchemy import func, select
@@ -10,29 +12,50 @@ from .db import AuditLog, now_iso
 GENESIS = "0" * 64
 FIELDS = ("request_id", "thread_id", "event_type", "actor_id",
           "before_state", "after_state", "reason", "created_at")
-# Address of the caller. Stays empty for background work such as expiry.
+# About the caller. Empty for background work such as expiry.
 client_ip: ContextVar[str | None] = ContextVar("client_ip", default=None)
+user_agent: ContextVar[str | None] = ContextVar("user_agent", default=None)
+actor_role: ContextVar[str | None] = ContextVar("actor_role", default=None)
+correlation_id: ContextVar[str | None] = ContextVar("correlation_id", default=None)
+EXTRAS = ("ip_address", "user_agent", "actor_role")
 _lock = asyncio.Lock()  # covers one process; PostgreSQL also takes a lock
 
 
-def with_ip(record: dict, ip: str | None) -> dict:
-    # Hashed only when present, so records written before this column still verify.
-    return {**record, "ip_address": ip} if ip else record
+def with_extras(record: dict, extras: dict) -> dict:
+    # Hashed only when present, so records written before these columns still verify.
+    return {**record, **{k: v for k, v in extras.items() if v}}
 
 
-class ClientIP:
-    """Remembers who is calling, for any audit record written during the request."""
+class Caller:
+    """Remembers who is calling, and gives each request an ID that also appears in logs."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        given = headers.get("x-request-id", "")
+        request_id = given if re.fullmatch(r"[A-Za-z0-9-]{8,64}", given) else str(uuid.uuid4())
         client = scope.get("client")
-        token = client_ip.set(client[0] if client else None)
+        tokens = [(var, var.set(value)) for var, value in (
+            (client_ip, client[0] if client else None),
+            (user_agent, headers.get("user-agent", "")[:256] or None),
+            (actor_role, None),
+            (correlation_id, request_id))]
+
+        async def send_with_id(message):
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message.get("headers", []),
+                                      (b"x-request-id", request_id.encode())]
+            await send(message)
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, send_with_id)
         finally:
-            client_ip.reset(token)
+            for var, token in tokens:
+                var.reset(token)
 
 
 def compute_hash(prev_hash: str, record: dict) -> str:
@@ -51,7 +74,10 @@ async def append(sessions, *, request_id, thread_id, event_type, actor_id,
         record = dict(request_id=request_id, thread_id=thread_id, event_type=event_type,
                       actor_id=actor_id, before_state=before_state,
                       after_state=after_state, reason=reason, created_at=now_iso())
-        record = with_ip(record, client_ip.get())
+        if actor_id != "SYSTEM":
+            record = with_extras(record, {"ip_address": client_ip.get(),
+                                          "user_agent": user_agent.get(),
+                                          "actor_role": actor_role.get()})
         row = AuditLog(**record, prev_hash=prev, record_hash=compute_hash(prev, record))
         db.add(row)
         await db.commit()
@@ -63,7 +89,8 @@ async def verify(sessions) -> dict:
         rows = (await db.scalars(select(AuditLog).order_by(AuditLog.seq_id))).all()
     prev = GENESIS
     for row in rows:
-        record = with_ip({f: getattr(row, f) for f in FIELDS}, row.ip_address)
+        record = with_extras({f: getattr(row, f) for f in FIELDS},
+                             {f: getattr(row, f) for f in EXTRAS})
         if row.prev_hash != prev or row.record_hash != compute_hash(prev, record):
             return {"valid": False, "broken_at_seq_id": row.seq_id}
         prev = row.record_hash

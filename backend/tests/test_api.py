@@ -45,7 +45,7 @@ def test_edit_reaches_tool(client):
     r = decide(client, rid, "EDIT_AND_APPROVE", modified_args=args(250), reason="partial warranty")
     assert r.status_code == 200, r.text
     assert r.json()["result_message"] == "Refunded INR 250.00"
-    assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json() == {"valid": True, "records": 2}
+    assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json() == {"valid": True, "records": 3}
 
 
 def test_approve_and_reject(client):
@@ -94,7 +94,7 @@ def test_twenty_concurrent_decisions_run_tool_once(tmp_path):
                     for i in range(20)])
                 logs = (await c.get("/api/v1/audit-logs", headers=ADMIN)).json()
         assert sorted(r.status_code for r in responses) == [200] + [409] * 19
-        assert [x["event_type"] for x in logs] == ["CREATED", "APPROVED"]
+        assert [x["event_type"] for x in logs] == ["CREATED", "APPROVED", "RESUMED"]
     asyncio.run(run())
 
 

@@ -36,6 +36,7 @@ export interface AuditEvent {
   actor_id: string;
   reason: string | null;
   ip_address: string | null;
+  actor_role: string | null;
   thread_id: string;
   record_hash: string;
   created_at: string;
@@ -109,11 +110,11 @@ export class ApiService {
     return this.http.patch(`/api/v1/users/${encodeURIComponent(username)}`, changes);
   }
 
-  list(state: 'open' | 'decided', limit: number, risk: string, q: string, sort: string) {
+  list(state: 'open' | 'decided', limit: number, filters: Record<string, string>) {
     const params: Record<string, string | number> = { state, limit };
-    if (risk) params['risk_level'] = risk;
-    if (q) params['q'] = q;
-    params['sort'] = sort;
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) params[key] = value;
+    }
     return this.http.get<HitlRequest[]>('/api/v1/requests', { params, observe: 'response' });
   }
 
@@ -121,8 +122,8 @@ export class ApiService {
     return this.http.get<{ nodes: GraphNode[] }>(`/api/v1/requests/${id}/graph`);
   }
 
-  auditLogs() {
-    return this.http.get<AuditEvent[]>('/api/v1/audit-logs');
+  auditLogs(params: Record<string, string> = {}) {
+    return this.http.get<AuditEvent[]>('/api/v1/audit-logs', { params });
   }
 
   verifyAudit() {

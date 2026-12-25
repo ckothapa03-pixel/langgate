@@ -14,9 +14,12 @@ REASON = "Nobody decided within the time limit"
 log = logging.getLogger("langgate.sla")
 
 
+def seconds_for(level: str) -> int:
+    return int(os.getenv(f"SLA_{level}_SECONDS") or DEFAULT_SECONDS[level])
+
+
 def deadline(row: HITLRequest) -> datetime:
-    seconds = int(os.getenv(f"SLA_{row.risk_level}_SECONDS") or DEFAULT_SECONDS[row.risk_level])
-    return datetime.fromisoformat(row.created_at) + timedelta(seconds=seconds)
+    return datetime.fromisoformat(row.created_at) + timedelta(seconds=seconds_for(row.risk_level))
 
 
 def overdue(row: HITLRequest) -> bool:

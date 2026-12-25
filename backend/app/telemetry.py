@@ -10,6 +10,8 @@ from .db import AuditLog, HITLRequest
 tracer = trace.get_tracer("langgate")
 DECISIONS = ("APPROVED", "EDITED", "REJECTED")
 _provider = None
+# Since this process started; edits refused by guardrails leave no database record.
+counters = {"guardrail_blocks": 0}
 
 
 def setup_tracing(app):
@@ -54,6 +56,12 @@ async def metrics_text(sessions) -> str:
             .join(AuditLog, AuditLog.request_id == HITLRequest.id)
             .where(AuditLog.event_type.in_(DECISIONS)))).all()
 
+    async with sessions() as db:
+        depth = dict((await db.execute(
+            select(HITLRequest.risk_level, func.count())
+            .where(HITLRequest.status == "PENDING").group_by(HITLRequest.risk_level))).all())
+    totals = dict(event_counts)
+
     lines = ["# HELP langgate_requests Requests by current status",
              "# TYPE langgate_requests gauge"]
     lines += [f'langgate_requests{{status="{status}"}} {count}' for status, count in sorted(statuses)]
@@ -64,4 +72,18 @@ async def metrics_text(sessions) -> str:
               "# TYPE langgate_decision_seconds summary",
               f"langgate_decision_seconds_sum {sum(seconds_since(a, b) for a, b in waits):.3f}",
               f"langgate_decision_seconds_count {len(waits)}"]
+    lines += ["# TYPE langgate_queue_depth gauge"]
+    lines += [f'langgate_queue_depth{{risk_level="{level}"}} {depth.get(level, 0)}'
+              for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW")]
+    lines += ["# TYPE langgate_decisions_total counter"]
+    lines += [f'langgate_decisions_total{{action="{action}"}} {totals.get(event, 0)}'
+              for action, event in (("APPROVE", "APPROVED"), ("EDIT_AND_APPROVE", "EDITED"),
+                                    ("REJECT", "REJECTED"))]
+    lines += ["# TYPE langgate_sla_breaches_total counter",
+              f"langgate_sla_breaches_total {totals.get('EXPIRED', 0)}",
+              "# TYPE langgate_guardrail_blocks_total counter",
+              f"langgate_guardrail_blocks_total {counters['guardrail_blocks']}",
+              "# TYPE langgate_approval_latency_seconds summary",
+              f"langgate_approval_latency_seconds_sum {sum(seconds_since(a, b) for a, b in waits):.3f}",
+              f"langgate_approval_latency_seconds_count {len(waits)}"]
     return "\n".join(lines) + "\n"
