@@ -5,6 +5,7 @@ Works with any OpenAI-compatible API (Gemini by default).
 """
 import asyncio
 import json
+import logging
 import os
 import re
 from typing import Literal
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from . import telemetry
 
+log = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DEFAULT_MODEL = "gemini-3.8-flash"
 PROMPT = """You read customer complaints for a warranty team.
@@ -75,11 +77,21 @@ async def call_model(complaint: str) -> str:
                         raise
                 await asyncio.sleep(wait)
         response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
+        choice = response.json()["choices"][0]
+        # A safety filter sends a choice with no message. Asking again would not help.
+        if str(choice.get("finish_reason", "")).startswith("content_filter"):
+            log.warning("AI model blocked a complaint: %s", choice["finish_reason"])
+            raise HTTPException(502, "The AI model's safety filter blocked this complaint. "
+                                     "Please handle it by hand.")
+        return choice["message"]["content"]
     except httpx.HTTPStatusError as exc:
         raise HTTPException(502, f"The AI model returned error {exc.response.status_code}")
-    except (httpx.HTTPError, KeyError, IndexError, ValueError):
-        raise HTTPException(502, "Could not get an answer from the AI model")
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+        # Say what went wrong. The reply body is the model's output, never the API key.
+        body = "" if isinstance(exc, httpx.HTTPError) else f" in reply: {response.text[:300]}"
+        log.warning("AI model call failed: %r%s", exc, body)
+        raise HTTPException(502, "Could not get an answer from the AI model "
+                                 f"({type(exc).__name__})")
 
 
 async def propose_from_complaint(complaint: str, thread_id: str) -> Proposal:

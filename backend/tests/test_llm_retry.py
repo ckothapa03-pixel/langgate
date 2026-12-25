@@ -38,3 +38,12 @@ def test_it_gives_up(monkeypatch, replies, tries):
     with pytest.raises(HTTPException) as error:
         call()
     assert error.value.status_code == 502 and len(calls) == tries
+
+
+def test_a_blocked_complaint_says_so_and_is_not_retried(monkeypatch):
+    blocked = {"choices": [{"finish_reason": "content_filter: PROHIBITED_CONTENT", "index": 0}]}
+    calls, call = run(monkeypatch, 200)
+    monkeypatch.setitem(OK, "choices", blocked["choices"])
+    with pytest.raises(HTTPException) as error:
+        call()
+    assert "safety filter" in error.value.detail and len(calls) == 1

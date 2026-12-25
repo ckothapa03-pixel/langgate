@@ -1,6 +1,7 @@
 """Scores the complaint reader against made-up complaints with known answers.
 
-Run:  python -m app.evals        (needs LLM_API_KEY)
+Run:  python -m app.evals                  (needs LLM_API_KEY)
+      python -m app.evals "part we lack"   (one case)
 """
 import asyncio
 import os
@@ -32,9 +33,10 @@ CASES = [
 ]
 
 
-async def run(pause: float) -> int:
+async def run(pause: float, only: str | None = None) -> int:
+    cases = [case for case in CASES if only in (None, case[0])]
     passed = scored = 0
-    for number, (name, complaint, expected) in enumerate(CASES):
+    for number, (name, complaint, expected) in enumerate(cases):
         if number:
             await asyncio.sleep(pause)  # free tiers limit requests per minute
         try:
@@ -54,9 +56,10 @@ async def run(pause: float) -> int:
         scored += 1
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f"  expected {expected}, got {got}"))
-    print(f"\nScore: {passed}/{scored} answered correctly ({len(CASES) - scored} not scored)")
-    return 0 if passed == len(CASES) else 1
+    print(f"\nScore: {passed}/{scored} answered correctly ({len(cases) - scored} not scored)")
+    return 0 if cases and passed == len(cases) else 1
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(run(float(os.getenv("EVAL_PAUSE_SECONDS", "7")))))
+    sys.exit(asyncio.run(run(float(os.getenv("EVAL_PAUSE_SECONDS", "7")),
+                             sys.argv[1] if len(sys.argv) > 1 else None)))
