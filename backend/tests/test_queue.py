@@ -24,3 +24,18 @@ def test_an_old_pending_request_stays_in_the_open_list(client):  # noqa: F811
         decide(client, start(client), "APPROVE")
     assert [r["id"] for r in fetch(client, state="open", limit=1).json()] == [oldest]
     assert len(fetch(client, state="decided").json()) == 3
+
+
+def test_oldest_first_pages_in_order(client):  # noqa: F811
+    made = [start(client) for _ in range(3)]
+    first = fetch(client, sort="oldest", limit=2)
+    rest = fetch(client, sort="oldest", limit=2, before=first.headers["X-Next-Cursor"])
+    assert [r["id"] for r in first.json() + rest.json()] == made
+
+
+def test_search_looks_in_the_summary(client):  # noqa: F811
+    rid = start(client)
+    summary = fetch(client).json()[0]["summary"]
+    assert [r["id"] for r in fetch(client, q=summary[:12].upper()).json()] == [rid]
+    assert fetch(client, q="no such words").json() == []
+    assert fetch(client, q="%").json() == ([] if "%" not in summary else fetch(client).json())

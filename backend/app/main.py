@@ -187,10 +187,17 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                             risk_level: str | None = None,
                             state: Literal["open", "decided"] | None = None,
                             before: str | None = None, limit: int = 50,
+                            q: str | None = None,
+                            sort: Literal["newest", "oldest"] = "newest",
                             user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
-        """Newest first. Pass the X-Next-Cursor response header back as `before` for more."""
+        """Newest first unless sort=oldest. `q` searches the summary. Pass the X-Next-Cursor response header back as `before` for more."""
         limit = max(1, min(limit, 200))
-        query = select(HITLRequest).order_by(HITLRequest.created_at.desc(), HITLRequest.id.desc())
+        newest = sort == "newest"
+        order = (HITLRequest.created_at, HITLRequest.id)
+        query = select(HITLRequest).order_by(*(c.desc() if newest else c.asc() for c in order))
+        if q and q.strip():
+            # autoescape: % and _ typed by the user are ordinary characters.
+            query = query.where(HITLRequest.summary.icontains(q.strip(), autoescape=True))
         if status:
             query = query.where(HITLRequest.status == status)
         if state:
@@ -200,9 +207,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             query = query.where(HITLRequest.risk_level == risk_level)
         if before:
             created_at, request_id = read_cursor(before)
+            past = (lambda c, v: c < v) if newest else (lambda c, v: c > v)
             query = query.where(or_(
-                HITLRequest.created_at < created_at,
-                and_(HITLRequest.created_at == created_at, HITLRequest.id < request_id)))
+                past(HITLRequest.created_at, created_at),
+                and_(HITLRequest.created_at == created_at, past(HITLRequest.id, request_id))))
         async with request.app.state.sessions() as db:
             rows = list(await db.scalars(query.limit(limit + 1)))  # one extra: is there more?
             if len(rows) > limit:

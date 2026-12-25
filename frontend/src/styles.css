@@ -11,7 +11,7 @@ button.reject { background: #fff; color: #b91c1c; border-color: #b91c1c; margin-
 .HIGH, .CRITICAL { color: #b91c1c; }
 .MEDIUM { color: #a16207; }
 label { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; align-items: center; margin-bottom: 12px; }
-input[type=text], input[type=number], select { padding: 6px 8px; border: 1px solid #c7ccd4; border-radius: 6px; }
+input[type=text], input[type=number], input[type=search], select { padding: 6px 8px; border: 1px solid #c7ccd4; border-radius: 6px; }
 input[type=checkbox] { justify-self: start; }
 input:disabled { background: #eef0f3; color: #6b7280; }
 .changed { grid-column: 2; color: #a16207; }

@@ -69,6 +69,23 @@ import { Users } from './users';
         }
         <h2>Pending ({{ pending().length }}{{ morePending() ? '+' : '' }})</h2>
         <label>
+          <span>Search</span>
+          <input
+            #search
+            type="search"
+            placeholder="Order number or words"
+            [value]="searchText()"
+            (input)="searchFor(search.value)"
+          />
+        </label>
+        <label>
+          <span>Order</span>
+          <select #order (change)="sortBy(order.value)">
+            <option value="newest" [selected]="sort() === 'newest'">Newest first</option>
+            <option value="oldest" [selected]="sort() === 'oldest'">Oldest first</option>
+          </select>
+        </label>
+        <label>
           <span>Risk</span>
           <select #risk (change)="filterRisk(risk.value)">
             <option value="">All</option>
@@ -88,7 +105,7 @@ import { Users } from './users';
             </small>
           </button>
         } @empty {
-          <p>Nothing waiting. Create a demo refund.</p>
+          <p>{{ searchText() ? 'No pending request matches.' : 'Nothing waiting. Create a demo refund.' }}</p>
         }
 
         <h2>Recently decided</h2>
@@ -149,6 +166,9 @@ export class App {
   );
   readonly risks = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
   readonly riskFilter = signal('');
+  readonly searchText = signal('');
+  readonly sort = signal('newest');
+  private searchTimer?: ReturnType<typeof setTimeout>;
   readonly morePending = signal(false);
   readonly moreDecided = signal(false);
   private decidedLimit = 8;
@@ -239,8 +259,8 @@ export class App {
     if (!this.auth.user()) return;
     // Fetched separately, so decided requests never push pending ones off the list.
     forkJoin({
-      open: this.api.list('open', 200, this.riskFilter()),
-      done: this.api.list('decided', this.decidedLimit, this.riskFilter()),
+      open: this.api.list('open', 200, this.riskFilter(), this.searchText(), this.sort()),
+      done: this.api.list('decided', this.decidedLimit, this.riskFilter(), this.searchText(), 'newest'),
     }).subscribe({
       next: ({ open, done }) => {
         this.all.set([...(open.body ?? []), ...(done.body ?? [])]);
@@ -254,6 +274,21 @@ export class App {
   filterRisk(risk: string) {
     this.riskFilter.set(risk);
     this.selected.set(null);
+    this.refresh();
+  }
+
+  // Waits for a pause in typing, so each letter does not send a request.
+  searchFor(text: string) {
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      this.searchText.set(text.trim());
+      this.selected.set(null);
+      this.refresh();
+    }, 300);
+  }
+
+  sortBy(sort: string) {
+    this.sort.set(sort);
     this.refresh();
   }
 
