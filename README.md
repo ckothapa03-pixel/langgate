@@ -67,6 +67,7 @@ Set `APP_ENV=production` and the API refuses to start until these are safe:
 | `COOKIE_SECURE` | `true`, with the app served over HTTPS |
 | `POSTGRES_PASSWORD` | your own, using letters and numbers (set it before the database is first created) |
 | `WEBHOOK_SECRET` | your own |
+| `ACTION_URL`, `ACTION_SECRET` | your service, and 32 or more random characters |
 | `ADMIN_PASSWORD` | 12 or more characters; creates the first `admin` on an empty database |
 
 In production, nobody can approve a request they created; someone else has to. Set
@@ -74,7 +75,27 @@ In production, nobody can approve a request they created; someone else has to. S
 
 No demo users are created, and it will not start while an active account still uses the
 demo password. This mode does not provide HTTPS, backups or real payment and shipping
-integrations.
+integrations on its own; see below.
+
+## Connecting your payment or shipping service
+
+Approved actions are sent as `POST {ACTION_URL}/issue_refund` or `/send_replacement`, with
+the final values as JSON and these headers:
+
+- `Idempotency-Key`: the same for every attempt on one case. **Your service must not act twice on it.**
+- `X-LangGate-Timestamp` and `X-LangGate-Signature`: `sha256=` HMAC, using `ACTION_SECRET`,
+  of the timestamp, a dot and the body.
+
+Reply 2xx with `{"reference": "..."}`. A 4xx is treated as a refusal. Errors and timeouts are
+tried 3 times, then the request is marked FAILED for a person to check.
+`tools/action_service.py` is a working example that moves no money.
+
+## Running it
+
+- **HTTPS:** add `-f deploy/docker-compose.https.yml` to the compose command.
+- **Backup:** `.\tools\backup.ps1`. **Restore:** `.\tools\restore.ps1 backups\<file>`.
+  Backups hold real data: keep them private and copy them to another machine.
+- **Health:** `/health` and `/ready` on port 8000. Set `LOG_FORMAT=json` for JSON logs.
 
 ## Run with Docker (PostgreSQL)
 ```bash

@@ -5,7 +5,8 @@ from app import settings
 from app.main import create_app
 
 SAFE = {"APP_ENV": "production", "JWT_SECRET_KEY": "x" * 40, "COOKIE_SECURE": "true",
-        "DATABASE_URL": "postgresql+psycopg://u:Str0ngPass@db/lg", "WEBHOOK_SECRET": "mine"}
+        "DATABASE_URL": "postgresql+psycopg://u:Str0ngPass@db/lg", "WEBHOOK_SECRET": "mine",
+        "ACTION_URL": "https://pay.example.com", "ACTION_SECRET": "y" * 40}
 
 
 def use(monkeypatch, **changes):
@@ -20,7 +21,8 @@ def test_safe_settings_pass(monkeypatch):
 
 @pytest.mark.parametrize("key,value", [
     ("JWT_SECRET_KEY", "short"), ("COOKIE_SECURE", "false"), ("WEBHOOK_SECRET", "local-webhook-secret"),
-    ("DATABASE_URL", ""), ("DATABASE_URL", "postgresql+psycopg://langgate:langgate_pass@db/lg")])
+    ("DATABASE_URL", ""), ("ACTION_URL", ""), ("ACTION_URL", "http://actions:9100"),
+    ("ACTION_SECRET", "short"), ("DATABASE_URL", "postgresql+psycopg://langgate:langgate_pass@db/lg")])
 def test_unsafe_settings_stop_the_server(monkeypatch, key, value):
     use(monkeypatch, **{key: value})
     with pytest.raises(RuntimeError, match="Not safe to start"):

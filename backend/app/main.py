@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, claims, events, guardrails, notify, recovery, settings, sla, telemetry, timetravel
+from . import actions, audit, auth, claims, events, guardrails, logs, notify, recovery, settings, sla, telemetry, timetravel
 from . import llm, migrate, users
 from .redact import redact
 from . import policies
@@ -128,6 +128,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             await app.state.broker.close()
         await engine.dispose()
 
+    logs.setup()
     app = FastAPI(title="LangGate", lifespan=lifespan)
     app.add_middleware(audit.ClientIP)
     app.include_router(auth.router)
@@ -349,6 +350,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             await finish("FAILED")
             await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
                                event_type="FAILED", actor_id="SYSTEM", reason=str(exc))
+            if isinstance(exc, actions.ActionError):
+                await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
+                raise HTTPException(502, str(exc))
             raise HTTPException(500, "Graph resume failed")
 
         await finish(event)
@@ -391,6 +395,20 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/v1/audit-logs/verify")
     async def verify_audit(request: Request, user: str = Depends(require("ADMIN", "AUDITOR"))):
         return await audit.verify(request.app.state.sessions)
+
+    # For Docker and load balancers. Like /metrics, nginx does not expose these.
+    @app.get("/health")
+    async def health():
+        return {"status": "ok"}
+
+    @app.get("/ready")
+    async def ready(request: Request):
+        try:
+            async with request.app.state.sessions() as db:
+                await db.execute(select(1))
+        except Exception:
+            raise HTTPException(503, "Database is not reachable")
+        return {"status": "ready"}
 
     # Counts only, no order data. nginx proxies /api/ alone, so the web app does not expose it.
     @app.get("/metrics")

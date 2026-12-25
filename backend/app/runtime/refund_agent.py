@@ -1,10 +1,13 @@
 from typing import Literal, TypedDict
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field
 
 from langgate_sdk import hitl_gate
+
+from .. import actions
 
 tracer = trace.get_tracer("langgate.agent")
 
@@ -38,11 +41,16 @@ class AgentState(TypedDict, total=False):
     result_message: str
 
 
+def action_key(config: RunnableConfig, tool: str) -> str:
+    # One per case, so re-running the step can never count as a new action.
+    return f"{config['configurable']['thread_id']}:{tool}"
+
+
 def propose_refund(state: AgentState) -> AgentState:
     return {"status": "AWAITING_APPROVAL"}
 
 
-def approval_gate_node(state: AgentState) -> AgentState:
+def approval_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
     args = RefundArgs(order_id=state["order_id"], refund_amount=state["proposed_amount"])
     decision = hitl_gate(
         workflow_name="warranty_refund_v1",
@@ -60,14 +68,16 @@ def approval_gate_node(state: AgentState) -> AgentState:
 
     final = RefundArgs.model_validate(decision.final_args or args.model_dump())
     with tracer.start_as_current_span("tool.issue_refund"):
-        # A real payment/ERP call goes here (pass it an idempotency key).
+        reference = actions.execute("issue_refund", final.model_dump(mode="json"),
+                                    action_key(config, "issue_refund"))
         return {
             "status": "COMPLETED",
-            "result_message": f"Refunded {final.currency} {final.refund_amount:.2f}",
+            "result_message": f"Refunded {final.currency} {final.refund_amount:.2f}"
+                              + (f" (ref {reference})" if reference else ""),
         }
 
 
-def replacement_gate_node(state: AgentState) -> AgentState:
+def replacement_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
     args = ReplacementArgs(order_id=state["order_id"], part_name=state["part_name"],
                            quantity=state["quantity"])
     decision = hitl_gate(
@@ -86,9 +96,11 @@ def replacement_gate_node(state: AgentState) -> AgentState:
 
     final = ReplacementArgs.model_validate(decision.final_args or args.model_dump())
     with tracer.start_as_current_span("tool.send_replacement"):
-        # A real warehouse/shipping call goes here (pass it an idempotency key).
+        reference = actions.execute("send_replacement", final.model_dump(mode="json"),
+                                    action_key(config, "send_replacement"))
         return {"status": "COMPLETED",
-                "result_message": f"Replacement sent: {final.quantity} x {final.part_name}"}
+                "result_message": f"Replacement sent: {final.quantity} x {final.part_name}"
+                                  + (f" (ref {reference})" if reference else "")}
 
 
 def which_gate(state: AgentState) -> str:

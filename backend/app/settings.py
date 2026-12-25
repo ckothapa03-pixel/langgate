@@ -41,6 +41,12 @@ def check_environment():
         problems.append("Change the database password (POSTGRES_PASSWORD).")
     if os.getenv("WEBHOOK_SECRET") == "local-webhook-secret":
         problems.append("Change WEBHOOK_SECRET from the public default.")
+    action_url = os.getenv("ACTION_URL", "")
+    if not action_url or action_url == "http://actions:9100":
+        problems.append("Set ACTION_URL to your real payment and shipping service.")
+    secret = os.getenv("ACTION_SECRET", "")
+    if len(secret) < 32 or secret == "local-action-secret":
+        problems.append("Set ACTION_SECRET to at least 32 random characters.")
     _stop(problems)
 
 

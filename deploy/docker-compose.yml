@@ -28,6 +28,14 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-webhook-secret}
     volumes: ["../tools:/tools:ro"]
 
+  # Stand-in payment and shipping service. It moves no money.
+  actions:
+    image: python:3.13-slim
+    command: ["python", "-u", "/tools/action_service.py"]
+    environment:
+      ACTION_SECRET: ${ACTION_SECRET:-local-action-secret}
+    volumes: ["../tools:/tools:ro"]
+
   # Traces. Kept in memory, so they are cleared when this container restarts.
   jaeger:
     image: jaegertracing/jaeger:2.23.0
@@ -42,6 +50,10 @@ services:
       DEMO_PASSWORD: ${DEMO_PASSWORD:-langgate-dev}
       # Set APP_ENV=production to refuse unsafe settings. See "Production mode" in the README.
       APP_ENV: ${APP_ENV:-development}
+      # Approved actions are sent here. The default is the stand-in service above.
+      ACTION_URL: ${ACTION_URL:-http://actions:9100}
+      ACTION_SECRET: ${ACTION_SECRET:-local-action-secret}
+      LOG_FORMAT: ${LOG_FORMAT:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # true: nobody can approve a request they created. Always on by default in production.
@@ -62,6 +74,10 @@ services:
       redis: { condition: service_healthy }
       jaeger: { condition: service_started }
     ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      retries: 5
 
   ui:
     build: { context: .., dockerfile: frontend/Dockerfile }
