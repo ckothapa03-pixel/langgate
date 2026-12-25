@@ -27,6 +27,12 @@ export class AuthService {
       .pipe(tap((s) => this.save(s)));
   }
 
+  changePassword(current_password: string, new_password: string) {
+    return this.http
+      .post<Session>('/api/v1/users/me/password', { current_password, new_password })
+      .pipe(tap((s) => this.save(s)));
+  }
+
   // Shared, so several failed requests trigger only one refresh.
   refresh() {
     return (this.refreshing ??= this.http.post<Session>('/api/v1/auth/refresh', {}).pipe(

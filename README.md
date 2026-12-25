@@ -90,6 +90,14 @@ Reply 2xx with `{"reference": "..."}`. A 4xx is treated as a refusal. Errors and
 tried 3 times, then the request is marked FAILED for a person to check.
 `tools/action_service.py` is a working example that moves no money.
 
+## Security and alerts
+
+- Users change their own password with **Change password** (12 or more characters).
+- AI requests are limited to 20 per user per 10 minutes (`AI_REQUESTS_PER_10_MINUTES`).
+- Email alerts: set `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD` and
+  `ALERT_EMAIL_TO` in `deploy/.env`. They are sent for HIGH and CRITICAL requests.
+- CI checks dependencies for known security problems.
+
 ## Running it
 
 - **HTTPS:** add `-f deploy/docker-compose.https.yml` to the compose command.

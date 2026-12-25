@@ -54,6 +54,14 @@ services:
       ACTION_URL: ${ACTION_URL:-http://actions:9100}
       ACTION_SECRET: ${ACTION_SECRET:-local-action-secret}
       LOG_FORMAT: ${LOG_FORMAT:-}
+      AI_REQUESTS_PER_10_MINUTES: ${AI_REQUESTS_PER_10_MINUTES:-}
+      # Email alerts are off until SMTP_HOST and ALERT_EMAIL_TO are set.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # true: nobody can approve a request they created. Always on by default in production.

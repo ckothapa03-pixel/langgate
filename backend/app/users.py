@@ -1,18 +1,19 @@
-"""User management, for admins only. Changes are written to the audit log."""
+"""User management for admins, and changing your own password. Changes are written to the audit log."""
 import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from . import audit
-from .auth import password_fields, require
+from .auth import User, count_attempt, password_fields, password_matches, require, session
 from .db import Account
 
 router = APIRouter(prefix="/api/v1/users", tags=["Users"])
 Role = Literal["OPERATOR", "APPROVER", "ADMIN", "AUDITOR"]
+ROLES = ("OPERATOR", "APPROVER", "ADMIN", "AUDITOR")
 
 
 class NewUser(BaseModel):
@@ -25,6 +26,11 @@ class Changes(BaseModel):
     role: Role | None = None
     active: bool | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
 
 
 def public(row: Account) -> dict:
@@ -79,3 +85,23 @@ async def update_user(username: str, body: Changes, request: Request,
     changed = {**public(row), "password_reset": bool(body.password)}
     await record(request, "USER_UPDATED", admin, username, changed)
     return public(row)
+
+
+@router.post("/me/password")
+async def change_own_password(body: PasswordChange, request: Request, response: Response,
+                              user: str = Depends(require(*ROLES))):
+    """Signs out every other session of this user; this one gets fresh tokens."""
+    key = (user, "password-change")
+    count_attempt(key)  # a stolen access token must not allow endless guessing
+    async with request.app.state.sessions() as db:
+        row = await db.get(Account, user)
+        if not await asyncio.to_thread(password_matches, body.current_password, row):
+            raise HTTPException(403, "The current password is wrong")
+        if body.new_password in (body.current_password, "langgate-dev"):
+            raise HTTPException(422, "Choose a different password")
+        for name, value in (await asyncio.to_thread(password_fields, body.new_password)).items():
+            setattr(row, name, value)
+        row.session_version += 1
+        await db.commit()
+    await record(request, "PASSWORD_CHANGED", user, user, {"username": user})
+    return session(response, User(username=user, role=row.role), row.session_version)
