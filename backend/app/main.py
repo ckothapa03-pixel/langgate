@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
 from . import llm, migrate, users
 from .redact import redact
+from . import policies
 from .auth import require
 from .db import AuditLog, Claim, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -116,9 +117,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
             await auth.seed_demo_users(app.state.sessions)
+            await policies.seed(app.state.sessions)
             app.state.graph = build_refund_graph(saver)
             app.state.broker = events.create_broker()
-            app.state.policies = guardrails.load_policies()
             recovery_task = asyncio.create_task(recovery.run(app.state))
             yield
             recovery_task.cancel()
@@ -131,6 +132,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.include_router(timetravel.router)
     app.include_router(claims.router)
     app.include_router(users.router)
+    app.include_router(policies.router)
 
     async def create_run(request: Request, thread_id: str, inputs: dict, user: str) -> dict:
         graph, sessions = request.app.state.graph, request.app.state.sessions
@@ -277,11 +279,15 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 raise HTTPException(422, "modified_args is only allowed with EDIT_AND_APPROVE")
             final = row.proposed_args
         if body.action != "REJECT":  # limits apply to plain approvals too
-            errors = guardrails.check(request.app.state.policies, row.tool_name,
+            current = await policies.load(sessions)
+            errors = guardrails.check(current, row.tool_name,
                                       row.args_json_schema, row.editable_fields,
                                       row.proposed_args, final)
             if errors:
                 raise HTTPException(400, errors)
+            message = guardrails.admin_needed(current, row.tool_name, final)
+            if message and request.state.role != "ADMIN":
+                raise HTTPException(403, message)
 
         async with sessions() as db:
             result = await db.execute(

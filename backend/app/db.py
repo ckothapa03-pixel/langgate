@@ -49,6 +49,13 @@ class Claim(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
+class Policy(Base):
+    __tablename__ = "policies"
+
+    tool_name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    rules: Mapped[list] = mapped_column(JSON)
+
+
 class Account(Base):
     __tablename__ = "users"
 

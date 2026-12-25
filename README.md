@@ -30,6 +30,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Two agent actions behind the same gate: issue a refund, or send a replacement part
 - Phone numbers, emails, card, Aadhaar and PAN numbers are removed from complaints before
   the model sees them (pattern matching, so names and addresses are not caught)
+- Admin screen for limits, including amounts only an admin may approve
 - Queue filtered by risk, with cursor pagination in the API
 - `hitl_gate()` SDK built on LangGraph `interrupt()`
 - Review form generated from the tool's JSON Schema

@@ -25,7 +25,7 @@ def load_policies(path: str | None = None) -> dict:
     policies = json.loads(Path(path).read_text(encoding="utf-8"))
     for tool, rules in policies.items():
         for rule in rules:
-            if rule["rule"] not in RULES or "field" not in rule or "value" not in rule:
+            if rule["rule"] not in (*RULES, "admin_above") or "field" not in rule or "value" not in rule:
                 raise ValueError(f"Invalid guardrail rule for {tool}: {rule}")
     return policies
 
@@ -44,8 +44,18 @@ def check(policies: dict, tool_name: str, schema: dict, editable: list,
         return errors
 
     for rule in policies.get(tool_name, []):
+        if rule["rule"] == "admin_above":  # who may approve, not what is allowed
+            continue
         field, limit = rule["field"], rule["value"]
         passes, message = RULES[rule["rule"]]
         if not passes(final[field], proposed[field], limit):
             errors.append({"field": field, "error": message.format(limit=limit)})
     return errors
+
+
+def admin_needed(policies: dict, tool_name: str, final: dict) -> str | None:
+    """A message when these values may only be approved by an admin."""
+    for rule in policies.get(tool_name, []):
+        if rule["rule"] == "admin_above" and final[rule["field"]] > rule["value"]:
+            return f"Only an admin can approve {rule['field']} above {rule['value']:g}"
+    return None

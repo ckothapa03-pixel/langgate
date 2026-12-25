@@ -30,6 +30,7 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     db.execute("DROP INDEX ix_hitl_requests_status_created")
     db.execute("DROP TABLE revoked_sessions")
     db.execute("DROP TABLE users")
+    db.execute("DROP TABLE policies")
     db.execute("DROP TABLE alembic_version")
     db.commit()
     db.close()

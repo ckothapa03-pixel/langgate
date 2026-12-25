@@ -72,9 +72,29 @@ export interface UserAccount {
   active: boolean;
 }
 
+export interface PolicyRule {
+  field: string;
+  rule: 'max' | 'max_increase_percent' | 'admin_above';
+  value: number;
+}
+
+export interface Policy {
+  tool_name: string;
+  fields: string[];
+  rules: PolicyRule[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
+
+  policies() {
+    return this.http.get<Policy[]>('/api/v1/policies');
+  }
+
+  savePolicy(tool: string, rules: PolicyRule[]) {
+    return this.http.put(`/api/v1/policies/${encodeURIComponent(tool)}`, { rules });
+  }
 
   users() {
     return this.http.get<UserAccount[]>('/api/v1/users');

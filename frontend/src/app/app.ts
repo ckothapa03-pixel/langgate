@@ -8,12 +8,13 @@ import { EventsService } from './events.service';
 import { GraphView } from './graph-view';
 import { History } from './history';
 import { Login } from './login';
+import { Policies } from './policies';
 import { Review } from './review';
 import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History, Users],
+  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies],
   template: `
     @if (auth.user(); as user) {
     <header>
@@ -34,6 +35,9 @@ import { Users } from './users';
           <button (click)="toggle('users')">
             {{ view() === 'users' ? 'Back to queue' : 'Users' }}
           </button>
+          <button (click)="toggle('policies')">
+            {{ view() === 'policies' ? 'Back to queue' : 'Policies' }}
+          </button>
         }
         <button (click)="signOut()">Sign out</button>
       </div>
@@ -47,6 +51,8 @@ import { Users } from './users';
       <app-audit-log />
     } @else if (view() === 'users' && user.role === 'ADMIN') {
       <app-users />
+    } @else if (view() === 'policies' && user.role === 'ADMIN') {
+      <app-policies />
     } @else {
     <main>
       <section>
@@ -150,7 +156,7 @@ export class App {
   readonly message = signal('');
   readonly failed = signal(false); // true shows the message in red
   readonly reading = signal(false);
-  readonly view = signal<'queue' | 'audit' | 'users'>('queue');
+  readonly view = signal<'queue' | 'audit' | 'users' | 'policies'>('queue');
   private readonly now = signal(Date.now());
 
   private events = inject(EventsService);
@@ -213,7 +219,7 @@ export class App {
     this.message.set(text);
   }
 
-  toggle(view: 'audit' | 'users') {
+  toggle(view: 'audit' | 'users' | 'policies') {
     this.view.set(this.view() === view ? 'queue' : view);
   }
 
