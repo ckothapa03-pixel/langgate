@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
 from . import llm, migrate, users
+from .redact import redact
 from .auth import require
 from .db import AuditLog, Claim, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -167,14 +168,16 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     async def start_from_complaint(body: ComplaintPayload, request: Request,
                                    user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
         thread_id = new_thread_id()
-        proposal = await llm.propose_from_complaint(body.complaint, thread_id)
+        # Personal details are removed before the model sees the text, and never stored.
+        complaint = redact(body.complaint)
+        proposal = await llm.propose_from_complaint(complaint, thread_id)
         if proposal.action == "replacement":
             chosen = {"part_name": proposal.part_name, "quantity": proposal.quantity}
         else:
             chosen = {"proposed_amount": proposal.refund_amount}
         return await create_run(request, thread_id, {
             "order_id": proposal.order_id, **chosen,
-            "complaint": body.complaint, "ai_reason": proposal.reason}, user)
+            "complaint": complaint, "ai_reason": proposal.reason}, user)
 
     @app.get("/api/v1/requests")
     async def list_requests(request: Request, response: Response, status: str | None = None,
