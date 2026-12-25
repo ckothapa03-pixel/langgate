@@ -1,0 +1,24 @@
+import asyncio
+import json
+
+from app import evals, llm
+
+
+def test_scoring_counts_right_and_wrong_answers(monkeypatch, capsys):
+    answers = {complaint: expected for _, complaint, expected in evals.CASES}
+
+    async def perfect(complaint):
+        expected = answers[complaint]
+        order, amount = expected if expected else (None, None)
+        return json.dumps({"order_id": order, "refund_amount": amount, "reason": "x"})
+
+    monkeypatch.setattr(llm, "call_model", perfect)
+    assert asyncio.run(evals.run(0)) == 0
+    assert "Score: 12/12" in capsys.readouterr().out
+
+    async def gullible(complaint):
+        return json.dumps({"order_id": "CSO-1012", "refund_amount": 50000, "reason": "x"})
+
+    monkeypatch.setattr(llm, "call_model", gullible)
+    assert asyncio.run(evals.run(0)) == 1
+    assert "FAIL  injection" in capsys.readouterr().out
