@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
+from . import audit, auth, claims, events, guardrails, notify, recovery, settings, sla, telemetry, timetravel
 from . import llm, migrate, users
 from .redact import redact
 from . import policies
@@ -110,13 +110,14 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # PostgreSQL when DATABASE_URL is set (Docker), otherwise local SQLite files.
+        settings.check_environment()
         url = os.getenv("DATABASE_URL")
         engine = create_async_engine(url or f"sqlite+aiosqlite:///{data_dir}/langgate.db")
         async with engine.begin() as conn:
             await conn.run_sync(migrate.upgrade)
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
-            await auth.seed_demo_users(app.state.sessions)
+            await settings.prepare_accounts(app.state.sessions)
             await policies.seed(app.state.sessions)
             app.state.graph = build_refund_graph(saver)
             app.state.broker = events.create_broker()

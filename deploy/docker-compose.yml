@@ -6,7 +6,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: langgate
-      POSTGRES_PASSWORD: langgate_pass
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-langgate_pass}
       POSTGRES_DB: langgate
     volumes: ["pg_data:/var/lib/postgresql/data"]
     healthcheck:
@@ -36,10 +36,14 @@ services:
   api:
     build: { context: .., dockerfile: backend/Dockerfile }
     environment:
-      DATABASE_URL: postgresql+psycopg://langgate:langgate_pass@postgres:5432/langgate
+      DATABASE_URL: postgresql+psycopg://langgate:${POSTGRES_PASSWORD:-langgate_pass}@postgres:5432/langgate
       REDIS_URL: redis://redis:6379/0
       # Local defaults. Override them in your shell or an .env file.
       DEMO_PASSWORD: ${DEMO_PASSWORD:-langgate-dev}
+      # Set APP_ENV=production to refuse unsafe settings. See "Production mode" in the README.
+      APP_ENV: ${APP_ENV:-development}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       # Time limit for MEDIUM-risk requests (the demo refund), in seconds.
       SLA_MEDIUM_SECONDS: ${SLA_MEDIUM_SECONDS:-14400}

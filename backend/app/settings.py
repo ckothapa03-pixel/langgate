@@ -1,0 +1,58 @@
+"""Safety checks for real deployments. They apply when APP_ENV=production."""
+import asyncio
+import os
+
+from sqlalchemy import select
+
+from . import auth
+from .db import Account
+
+PUBLIC_PASSWORD = "langgate-dev"  # printed in the README, so it is not a secret
+MIN_PASSWORD = 12
+
+
+def production() -> bool:
+    return os.getenv("APP_ENV", "").strip().lower() == "production"
+
+
+def _stop(problems: list[str]):
+    if problems:
+        raise RuntimeError("Not safe to start in production:\n- " + "\n- ".join(problems))
+
+
+def check_environment():
+    if not production():
+        return
+    problems = []
+    if len(os.getenv("JWT_SECRET_KEY", "")) < 32:
+        problems.append("Set JWT_SECRET_KEY to at least 32 random characters.")
+    if os.getenv("COOKIE_SECURE") != "true":
+        problems.append("Set COOKIE_SECURE=true and serve the app over HTTPS.")
+    url = os.getenv("DATABASE_URL", "")
+    if not url:
+        problems.append("Set DATABASE_URL to a PostgreSQL database.")
+    elif "langgate_pass" in url:
+        problems.append("Change the database password (POSTGRES_PASSWORD).")
+    if os.getenv("WEBHOOK_SECRET") == "local-webhook-secret":
+        problems.append("Change WEBHOOK_SECRET from the public default.")
+    _stop(problems)
+
+
+async def prepare_accounts(sessions):
+    """Development gets demo users. Production gets one admin and no public passwords."""
+    if not production():
+        await auth.seed_demo_users(sessions)
+        return
+    async with sessions() as db:
+        rows = (await db.scalars(select(Account))).all()
+        if not rows:
+            password = os.getenv("ADMIN_PASSWORD", "")
+            if len(password) < MIN_PASSWORD or password == PUBLIC_PASSWORD:
+                _stop([f"Set ADMIN_PASSWORD ({MIN_PASSWORD}+ characters) to create the first admin."])
+            db.add(Account(username="admin", role="ADMIN", **auth.password_fields(password)))
+            await db.commit()
+            return
+    weak = [row.username for row in rows if row.active
+            and await asyncio.to_thread(auth.password_matches, PUBLIC_PASSWORD, row)]
+    _stop([f"These accounts still use the public demo password: {', '.join(sorted(weak))}."]
+          if weak else [])

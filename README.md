@@ -57,6 +57,22 @@ On first start, when there are no users, LangGate creates `operator`, `approver`
 and `auditor` with the password `langgate-dev` (set `DEMO_PASSWORD` before the first
 start to use another). Sign in as `admin` to reset passwords or add your own users.
 
+## Production mode
+
+Set `APP_ENV=production` and the API refuses to start until these are safe:
+
+| Setting | Needed |
+| --- | --- |
+| `JWT_SECRET_KEY` | 32 or more random characters |
+| `COOKIE_SECURE` | `true`, with the app served over HTTPS |
+| `POSTGRES_PASSWORD` | your own, using letters and numbers (set it before the database is first created) |
+| `WEBHOOK_SECRET` | your own |
+| `ADMIN_PASSWORD` | 12 or more characters; creates the first `admin` on an empty database |
+
+No demo users are created, and it will not start while an active account still uses the
+demo password. This mode does not provide HTTPS, backups or real payment and shipping
+integrations.
+
 ## Run with Docker (PostgreSQL)
 ```bash
 docker compose -f deploy/docker-compose.yml up --build
