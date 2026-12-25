@@ -28,6 +28,12 @@ class RunPayload(BaseModel):
     proposed_amount: float = Field(gt=0, le=50000)
 
 
+class ReplacementPayload(BaseModel):
+    order_id: str = Field(min_length=1, max_length=64)
+    part_name: Literal["battery", "charger", "keyboard", "screen"]
+    quantity: int = Field(default=1, ge=1, le=5)
+
+
 class ComplaintPayload(BaseModel):
     complaint: str = Field(min_length=10, max_length=2000)
 
@@ -137,6 +143,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                         user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
         return await create_run(request, new_thread_id(), body.model_dump(), user)
 
+    @app.post("/api/v1/workflows/warranty_replacement_v1/runs", status_code=201)
+    async def start_replacement(body: ReplacementPayload, request: Request,
+                                user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
+        return await create_run(request, new_thread_id(), body.model_dump(), user)
+
     @app.post("/api/v1/workflows/warranty_refund_v1/from-complaint", status_code=201)
     async def start_from_complaint(body: ComplaintPayload, request: Request,
                                    user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
@@ -196,8 +207,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             return "done" if name in visited else "pending"
 
         drawing = graph.get_graph()
-        return {"nodes": [{"id": n, "state": state(n)} for n in drawing.nodes],
-                "edges": [{"source": e.source, "target": e.target} for e in drawing.edges]}
+        # Leave out the approval step of the branch this run did not take.
+        hidden = {n for n in drawing.nodes if n.endswith("gate_node") and n != row.node_name}
+        return {"nodes": [{"id": n, "state": state(n)} for n in drawing.nodes if n not in hidden],
+                "edges": [{"source": e.source, "target": e.target} for e in drawing.edges
+                          if not {e.source, e.target} & hidden]}
 
     @app.post("/api/v1/requests/{request_id}/decide")
     async def decide(request_id: str, body: DecidePayload, request: Request,

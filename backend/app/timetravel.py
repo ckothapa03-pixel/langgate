@@ -57,6 +57,8 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
         raise HTTPException(409, "Only rejected or expired requests can be reopened")
     if not body.reason.strip():
         raise HTTPException(422, "A reason is required")
+    if body.proposed_amount is not None and old.tool_name != "issue_refund":
+        raise HTTPException(422, "Only a refund has an amount")
     target = next((s for s in await snapshots(state, thread_id)
                    if s.config["configurable"]["checkpoint_id"] == body.checkpoint_id
                    and old.node_name in s.next), None)

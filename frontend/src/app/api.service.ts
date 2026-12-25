@@ -135,6 +135,13 @@ export class ApiService {
     });
   }
 
+  startReplacement(orderId: string, partName: string) {
+    return this.http.post('/api/v1/workflows/warranty_replacement_v1/runs', {
+      order_id: orderId,
+      part_name: partName,
+    });
+  }
+
   startFromComplaint(complaint: string) {
     return this.http.post('/api/v1/workflows/warranty_refund_v1/from-complaint', { complaint });
   }

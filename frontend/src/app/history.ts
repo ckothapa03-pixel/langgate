@@ -19,7 +19,7 @@ import { AuthService } from './auth.service';
       <label [hidden]="!canReopen()">
         <span>Reason to reopen</span><input #reason type="text" />
       </label>
-      <label [hidden]="!canReopen()">
+      <label [hidden]="!canReopen() || request().proposed_args['refund_amount'] === undefined">
         <span>New amount (optional)</span><input #amount type="number" />
       </label>
       <table>

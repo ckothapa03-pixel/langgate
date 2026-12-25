@@ -1,4 +1,7 @@
 {
+  "send_replacement": [
+    { "field": "quantity", "rule": "max", "value": 2 }
+  ],
   "issue_refund": [
     { "field": "refund_amount", "rule": "max_increase_percent", "value": 20 },
     { "field": "refund_amount", "rule": "max", "value": 10000 }

@@ -26,6 +26,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 
 ## Features
 - An LLM reads a customer complaint and proposes the refund; a person approves it
+- Two agent actions behind the same gate: issue a refund, or send a replacement part
 - `hitl_gate()` SDK built on LangGraph `interrupt()`
 - Review form generated from the tool's JSON Schema
 - Server-side guardrails configured in `backend/app/policies.json`, and read-only fields

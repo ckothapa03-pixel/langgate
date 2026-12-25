@@ -22,6 +22,7 @@ import { Users } from './users';
         @if (auth.canStart()) {
           <button (click)="newDemo(400)">+ New demo refund</button>
           <button (click)="newDemo(900)">+ High-risk refund</button>
+          <button (click)="newReplacement()">+ Replacement part</button>
         }
         @if (auth.canAudit()) {
           <button (click)="toggle('audit')">
@@ -246,6 +247,14 @@ export class App {
         this.reading.set(false);
         this.fail(e.error?.detail ?? 'Could not reach the server.');
       },
+    });
+  }
+
+  newReplacement() {
+    const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
+    this.api.startReplacement(order, 'battery').subscribe(() => {
+      this.notify('');
+      this.refresh();
     });
   }
 
