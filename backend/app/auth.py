@@ -48,7 +48,7 @@ def hash_password(password: str, salt: bytes) -> bytes:
     return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
-ROLES = ("OPERATOR", "APPROVER", "ADMIN", "AUDITOR")
+ROLES = ("OPERATOR", "APPROVER", "FINANCE_APPROVER", "ADMIN", "AUDITOR")
 DEMO_USERS = {"operator": "OPERATOR", "approver": "APPROVER", "admin": "ADMIN", "auditor": "AUDITOR"}
 
 
@@ -127,7 +127,9 @@ def require(*roles: str):
         if not creds:
             raise HTTPException(401, "Not signed in")
         user, _ = await read_token(request, creds.credentials, "access")
-        if user.role not in roles:
+        # A finance approver can do everything an approver can.
+        finance = user.role == "FINANCE_APPROVER" and "APPROVER" in roles
+        if user.role not in roles and not finance:
             raise HTTPException(403, "Insufficient role")
         request.state.role = user.role
         audit.actor_role.set(user.role)

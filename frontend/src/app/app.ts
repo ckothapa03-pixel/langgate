@@ -27,6 +27,7 @@ import { Users } from './users';
           <button (click)="newDemo(400)">+ New demo refund</button>
           <button (click)="newDemo(900)">+ High-risk refund</button>
           <button (click)="newReplacement()">+ Replacement part</button>
+          <button (click)="newVisit()">+ Service visit</button>
         }
         @if (auth.canAudit()) {
           <button (click)="toggle('audit')">
@@ -300,6 +301,15 @@ export class App {
   newReplacement() {
     const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
     this.api.startReplacement(order, 'battery').subscribe(() => {
+      this.notify('');
+      this.refresh();
+    });
+  }
+
+  newVisit() {
+    const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
+    const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    this.api.startVisit(order, soon).subscribe(() => {
       this.notify('');
       this.refresh();
     });

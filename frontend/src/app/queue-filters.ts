@@ -33,6 +33,7 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
           <option value="">All</option>
           <option value="warranty_refund_v1">Refund</option>
           <option value="warranty_replacement_v1">Replacement</option>
+          <option value="service_visit_v1">Service visit</option>
         </select>
       </label>
       <label>
@@ -41,6 +42,16 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
           <option value="">All</option>
           <option>issue_refund</option>
           <option>send_replacement</option>
+          <option>schedule_visit</option>
+        </select>
+      </label>
+      <label>
+        <span>Needs role</span>
+        <select #role (change)="set('assigned_role', role.value)">
+          <option value="">Any</option>
+          <option>APPROVER</option>
+          <option>FINANCE_APPROVER</option>
+          <option>ADMIN</option>
         </select>
       </label>
       <label>

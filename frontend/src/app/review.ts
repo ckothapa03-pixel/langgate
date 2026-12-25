@@ -2,8 +2,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, OnInit, output, signal } from '@angular/core';
 import { FormControl, FormRecord, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiService, Decision, FieldSchema, FieldValue, HitlRequest } from './api.service';
+import { ApiService, Decision, FieldValue, HitlRequest } from './api.service';
 import { AuthService } from './auth.service';
+import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schema-fields';
 
 @Component({
   selector: 'app-review',
@@ -16,42 +17,73 @@ import { AuthService } from './auth.service';
       <p><b>AI reading:</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>
     }
 
-    <form [formGroup]="form">
+    <label>
+      <span>Raw JSON</span>
+      <input #raw type="checkbox" (change)="toggleRaw(raw.checked)" />
+    </label>
+
+    @if (rawText() !== null) {
+      <textarea
+        #json
+        rows="10"
+        [value]="rawText()"
+        [readOnly]="!open() || !auth.canDecide()"
+        (input)="rawText.set(json.value)"
+      ></textarea>
+    }
+
+    <form [formGroup]="form" [hidden]="rawText() !== null">
       @for (field of fields; track field.key) {
         <label>
-          <span>{{ field.schema.title ?? field.key }}</span>
-          @if (field.schema.enum) {
-            <select [formControlName]="field.key">
-              @for (option of field.schema.enum; track option) {
-                <option [value]="option">{{ option }}</option>
-              }
-            </select>
-          } @else if (field.schema.type === 'boolean') {
-            <input type="checkbox" [formControlName]="field.key" />
-          } @else if (field.schema.type === 'number' || field.schema.type === 'integer') {
-            <input type="number" [formControlName]="field.key" />
-          } @else {
-            <input type="text" [formControlName]="field.key" />
+          <span>{{ field.label }}</span>
+          @switch (field.kind) {
+            @case ('select') {
+              <select [formControlName]="field.key">
+                @for (option of field.options; track option) {
+                  <option [value]="option">{{ option }}</option>
+                }
+              </select>
+            }
+            @case ('boolean') {
+              <input type="checkbox" [formControlName]="field.key" />
+            }
+            @case ('number') {
+              <input type="number" [formControlName]="field.key" />
+            }
+            @case ('date') {
+              <input type="date" [formControlName]="field.key" />
+            }
+            @default {
+              <input
+                type="text"
+                [formControlName]="field.key"
+                [placeholder]="field.kind === 'list' ? 'Separate with commas' : ''"
+              />
+            }
           }
         </label>
       }
     </form>
 
-    <h3>Before and after</h3>
-    <table>
-      <tr>
-        <th>Field</th>
-        <th>Agent proposed</th>
-        <th>{{ open() ? 'Your version' : 'Final' }}</th>
-      </tr>
-      @for (field of fields; track field.key) {
-        <tr [class.changed]="changed(field.key)">
-          <td>{{ field.schema.title ?? field.key }}</td>
-          <td>{{ request().proposed_args[field.key] }}</td>
-          <td>{{ ['REJECTED', 'EXPIRED'].includes(request().status) ? 'not executed' : value(field.key) }}</td>
+    @if (rawText() === null) {
+      <h3>Before and after</h3>
+      <table>
+        <tr>
+          <th>Field</th>
+          <th>Agent proposed</th>
+          <th>{{ open() ? 'Your version' : 'Final' }}</th>
         </tr>
-      }
-    </table>
+        @for (field of fields; track field.key) {
+          <tr [class.changed]="changed(field)">
+            <td>{{ field.label }}</td>
+            <td>{{ proposed(field) }}</td>
+            <td>
+              {{ ['REJECTED', 'EXPIRED'].includes(request().status) ? 'not executed' : value(field.key) }}
+            </td>
+          </tr>
+        }
+      </table>
+    }
 
     @if (!open()) {
       <p>
@@ -76,8 +108,8 @@ import { AuthService } from './auth.service';
     }
 
     @if (auth.canDecide()) {
-      <button [disabled]="busy() || form.invalid" (click)="submit(false, reason.value)">
-        {{ hasChanges() ? 'Save changes and approve' : 'Approve' }}
+      <button [disabled]="busy() || (rawText() === null && form.invalid)" (click)="submit(false, reason.value)">
+        {{ rawText() === null && hasChanges() ? 'Save changes and approve' : 'Approve' }}
       </button>
       <button class="reject" [disabled]="busy()" (click)="submit(true, reason.value)">Reject</button>
     } @else {
@@ -98,19 +130,22 @@ export class Review implements OnInit {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly form = new FormRecord<FormControl<FieldValue>>({});
-  fields: { key: string; schema: FieldSchema }[] = [];
+  fields: Field[] = [];
+  readonly rawText = signal<string | null>(null); // null while the form is in use
 
   ngOnInit() {
     const r = this.request();
-    this.fields = Object.entries(r.args_json_schema.properties).map(([key, schema]) => ({
-      key,
-      schema,
-    }));
+    this.fields = fieldsOf(r.args_json_schema);
     const shown = r.final_args ?? r.proposed_args;
-    for (const { key } of this.fields) {
-      const control = new FormControl<FieldValue>(shown[key], Validators.required);
-      this.form.addControl(key, control);
-      if (!this.open() || !this.auth.canDecide() || !r.editable_fields.includes(key)) control.disable();
+    for (const field of this.fields) {
+      const control = new FormControl<FieldValue>(
+        toControl(read(shown, field), field.kind),
+        field.kind === 'list' ? [] : Validators.required,
+      );
+      this.form.addControl(field.key, control);
+      if (!this.open() || !this.auth.canDecide() || !r.editable_fields.includes(field.path[0])) {
+        control.disable();
+      }
     }
   }
 
@@ -122,21 +157,56 @@ export class Review implements OnInit {
     return this.form.controls[key].value;
   }
 
-  changed(key: string) {
-    return this.form.controls[key].value !== this.request().proposed_args[key];
+  proposed(field: Field) {
+    return toControl(read(this.request().proposed_args, field), field.kind);
+  }
+
+  changed(field: Field) {
+    const now = fromControl(this.form.controls[field.key].value, field.kind);
+    return JSON.stringify(now) !== JSON.stringify(read(this.request().proposed_args, field));
   }
 
   hasChanges() {
-    return this.fields.some((f) => this.changed(f.key));
+    return this.fields.some((field) => this.changed(field));
+  }
+
+  // Switching back to the form drops what was typed as JSON.
+  toggleRaw(on: boolean) {
+    this.rawText.set(on ? JSON.stringify(this.current(), null, 2) : null);
+  }
+
+  private current() {
+    return assemble(this.fields, this.form.getRawValue() as Record<string, FieldValue>);
+  }
+
+  // What would be sent, or null if the JSON typed by hand cannot be read.
+  private edits(): { args: Record<string, unknown>; changed: boolean } | null {
+    const text = this.rawText();
+    if (text === null) return { args: this.current(), changed: this.hasChanges() };
+    try {
+      const args = JSON.parse(text) as Record<string, unknown>;
+      const before = assemble(
+        this.fields,
+        Object.fromEntries(this.fields.map((f) => [f.key, this.proposed(f)])),
+      );
+      return { args, changed: JSON.stringify(args) !== JSON.stringify(before) };
+    } catch {
+      return null;
+    }
   }
 
   submit(reject: boolean, reason: string) {
-    const edited = !reject && this.hasChanges();
+    const edits = reject ? { args: {}, changed: false } : this.edits();
+    if (!edits) {
+      this.error.set('That is not valid JSON.');
+      return;
+    }
+    const edited = edits.changed;
     const decision: Decision = {
       action: reject ? 'REJECT' : edited ? 'EDIT_AND_APPROVE' : 'APPROVE',
       version: this.request().version,
       reason: reason.trim(),
-      ...(edited ? { modified_args: this.form.getRawValue() } : {}),
+      ...(edited ? { modified_args: edits.args } : {}),
     };
     if (decision.action !== 'APPROVE' && !decision.reason) {
       this.error.set('Please enter a reason.');

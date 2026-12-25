@@ -65,6 +65,13 @@ def send_email(text: str) -> bool:
         return False
 
 
+def teams_card(text: str) -> dict:
+    card = {"type": "AdaptiveCard", "version": "1.4",
+            "body": [{"type": "TextBlock", "text": text, "wrap": True}]}
+    return {"type": "message", "attachments": [
+        {"contentType": "application/vnd.microsoft.card.adaptive", "content": card}]}
+
+
 def _background(coroutine):
     task = asyncio.create_task(coroutine)
     _tasks.add(task)  # keep a reference until it finishes
@@ -80,5 +87,8 @@ def alert(event: str, row):
         payload = {"event": event, "request_id": row.id, "risk_level": row.risk_level,
                    "text": text}  # "text" suits Slack
         _background(deliver(url, os.getenv("WEBHOOK_SECRET", ""), payload))
+    teams = os.getenv("TEAMS_WEBHOOK_URL")
+    if teams:
+        _background(deliver(teams, "", teams_card(text)))
     if os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO"):
         _background(asyncio.to_thread(send_email, text))

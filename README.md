@@ -98,6 +98,16 @@ tried 3 times, then the request is marked FAILED for a person to check.
   `ALERT_EMAIL_TO` in `deploy/.env`. They are sent for HIGH and CRITICAL requests.
 - CI checks dependencies for known security problems.
 
+## Forms, roles and guardrails
+
+- The review form handles nested values, lists and dates, with a **Raw JSON** view.
+- `FINANCE_APPROVER` can do what an approver does, plus amounts that need a finance approver.
+- **+ Service visit** shows the nested form. Its customer email must end in `@example.com`
+  (a demo rule in `backend/app/policies.json`).
+- A `read_only_sql` rule is available for agents that propose SQL; no demo agent uses it.
+  Also give that agent a read-only database user.
+- Microsoft Teams alerts: set `TEAMS_WEBHOOK_URL`.
+
 ## Running it
 
 - **HTTPS:** add `-f deploy/docker-compose.https.yml` to the compose command.

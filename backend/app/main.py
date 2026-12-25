@@ -39,6 +39,14 @@ class ReplacementPayload(BaseModel):
     quantity: int = Field(default=1, ge=1, le=5)
 
 
+class VisitPayload(BaseModel):
+    order_id: str = Field(min_length=1, max_length=64)
+    visit_date: date
+    contact_name: str = Field(min_length=1, max_length=80)
+    contact_email: str = Field(max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    parts: list[str] = Field(default_factory=list, max_length=5)
+
+
 class ComplaintPayload(BaseModel):
     complaint: str = Field(min_length=10, max_length=2000)
 
@@ -151,6 +159,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         row = HITLRequest(thread_id=thread_id,
                           checkpoint_id=snapshot.config["configurable"]["checkpoint_id"],
                           created_by=user, **payload)
+        row.assigned_role = guardrails.assigned_role(
+            await policies.load(sessions), row.tool_name, row.proposed_args)
         async with sessions() as db:
             db.add(row)
             await db.commit()
@@ -170,6 +180,15 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     async def start_replacement(body: ReplacementPayload, request: Request,
                                 user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
         return await create_run(request, new_thread_id(), body.model_dump(), user)
+
+    @app.post("/api/v1/workflows/service_visit_v1/runs", status_code=201)
+    async def start_visit(body: VisitPayload, request: Request,
+                          user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
+        visit = {"order_id": body.order_id, "visit_date": body.visit_date.isoformat(),
+                 "contact": {"name": body.contact_name, "email": body.contact_email},
+                 "parts": body.parts, "onsite": True}
+        return await create_run(request, new_thread_id(),
+                                {"order_id": body.order_id, "visit": visit}, user)
 
     @app.post("/api/v1/workflows/warranty_refund_v1/from-complaint", status_code=201)
     async def start_from_complaint(body: ComplaintPayload, request: Request,
@@ -197,6 +216,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                             workflow_name: str | None = None, tool_name: str | None = None,
                             sla_status: Literal["breached", "due_soon"] | None = None,
                             created_from: date | None = None, created_to: date | None = None,
+                            assigned_role: str | None = None,
                             user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
         """Newest first unless sort=oldest. `q` searches the summary. Pass the X-Next-Cursor response header back as `before` for more."""
         limit = max(1, min(limit, 200))
@@ -208,6 +228,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             query = query.where(HITLRequest.summary.icontains(q.strip(), autoescape=True))
         if workflow_name:
             query = query.where(HITLRequest.workflow_name == workflow_name)
+        if assigned_role:
+            query = query.where(HITLRequest.assigned_role == assigned_role)
         if tool_name:
             query = query.where(HITLRequest.tool_name == tool_name)
         if sla_status:
@@ -317,8 +339,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             if errors:
                 telemetry.counters["guardrail_blocks"] += 1
                 raise HTTPException(400, errors)
-            message = guardrails.admin_needed(current, row.tool_name, final)
-            if message and request.state.role != "ADMIN":
+            message = guardrails.role_needed(current, row.tool_name, final, request.state.role)
+            if message:
                 raise HTTPException(403, message)
 
         async with sessions() as db:

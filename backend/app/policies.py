@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/v1/policies", tags=["Policies"])
 
 class Rule(BaseModel):
     field: str
-    rule: Literal["max", "max_increase_percent", "admin_above"]
+    rule: Literal["max", "max_increase_percent", "admin_above", "finance_above"]
     value: float = Field(ge=0, le=1_000_000, allow_inf_nan=False)
 
 

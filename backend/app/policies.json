@@ -1,4 +1,8 @@
 {
+  "schedule_visit": [
+    { "field": "contact.email", "rule": "allowed_domains", "value": ["example.com"] },
+    { "field": "visit_date", "rule": "not_past", "value": true }
+  ],
   "send_replacement": [
     { "field": "quantity", "rule": "max", "value": 2 }
   ],

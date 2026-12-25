@@ -12,8 +12,8 @@ from .auth import User, count_attempt, password_fields, password_matches, requir
 from .db import Account
 
 router = APIRouter(prefix="/api/v1/users", tags=["Users"])
-Role = Literal["OPERATOR", "APPROVER", "ADMIN", "AUDITOR"]
-ROLES = ("OPERATOR", "APPROVER", "ADMIN", "AUDITOR")
+Role = Literal["OPERATOR", "APPROVER", "FINANCE_APPROVER", "ADMIN", "AUDITOR"]
+ROLES = ("OPERATOR", "APPROVER", "ADMIN", "AUDITOR")  # FINANCE_APPROVER counts as APPROVER
 
 
 class NewUser(BaseModel):

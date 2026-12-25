@@ -6,6 +6,11 @@ export type FieldValue = string | number | boolean | null;
 
 export interface FieldSchema {
   type?: string;
+  format?: string;
+  $ref?: string;
+  anyOf?: FieldSchema[];
+  properties?: Record<string, FieldSchema>;
+  items?: FieldSchema;
   title?: string;
   description?: string;
   enum?: string[];
@@ -18,9 +23,13 @@ export interface HitlRequest {
   risk_level: string;
   summary: string;
   version: number;
-  proposed_args: Record<string, FieldValue>;
-  final_args: Record<string, FieldValue> | null;
-  args_json_schema: { properties: Record<string, FieldSchema> };
+  proposed_args: Record<string, unknown>;
+  final_args: Record<string, unknown> | null;
+  args_json_schema: {
+    properties: Record<string, FieldSchema>;
+    $defs?: Record<string, FieldSchema>;
+  };
+  assigned_role: string | null;
   editable_fields: string[];
   context_snapshot: { complaint?: string; ai_reason?: string };
   decision_reason: string | null;
@@ -65,7 +74,7 @@ export interface Decision {
   action: 'APPROVE' | 'EDIT_AND_APPROVE' | 'REJECT';
   version: number;
   reason: string;
-  modified_args?: Record<string, FieldValue>;
+  modified_args?: Record<string, unknown>;
 }
 
 export interface UserAccount {
@@ -76,7 +85,7 @@ export interface UserAccount {
 
 export interface PolicyRule {
   field: string;
-  rule: 'max' | 'max_increase_percent' | 'admin_above';
+  rule: 'max' | 'max_increase_percent' | 'finance_above' | 'admin_above';
   value: number;
 }
 
@@ -152,6 +161,16 @@ export class ApiService {
 
   release(id: string) {
     return this.http.post(`/api/v1/requests/${id}/release`, {});
+  }
+
+  startVisit(orderId: string, date: string) {
+    return this.http.post('/api/v1/workflows/service_visit_v1/runs', {
+      order_id: orderId,
+      visit_date: date,
+      contact_name: 'Demo Customer',
+      contact_email: 'customer@example.com',
+      parts: ['battery'],
+    });
   }
 
   startDemo(orderId: string, amount: number) {

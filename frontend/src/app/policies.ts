@@ -5,6 +5,7 @@ import { ApiService, Policy, PolicyRule } from './api.service';
 const RULES: { name: PolicyRule['rule']; label: string }[] = [
   { name: 'max', label: 'Never more than' },
   { name: 'max_increase_percent', label: 'Reviewer may raise it by at most (%)' },
+  { name: 'finance_above', label: 'Needs a finance approver above' },
   { name: 'admin_above', label: 'Only an admin can approve above' },
 ];
 

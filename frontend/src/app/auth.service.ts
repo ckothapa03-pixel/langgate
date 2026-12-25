@@ -16,7 +16,7 @@ export class AuthService {
 
   token = '';
   readonly user = signal<Session['user'] | null>(null);
-  readonly canDecide = computed(() => ['APPROVER', 'ADMIN'].includes(this.user()?.role ?? ''));
+  readonly canDecide = computed(() => ['APPROVER', 'FINANCE_APPROVER', 'ADMIN'].includes(this.user()?.role ?? ''));
   readonly canStart = computed(() => this.canDecide() || this.user()?.role === 'OPERATOR');
 
   readonly canAudit = computed(() => ['ADMIN', 'AUDITOR'].includes(this.user()?.role ?? ''));

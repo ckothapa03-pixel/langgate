@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -30,6 +31,23 @@ class ReplacementArgs(BaseModel):
     express_shipping: bool = Field(default=False)
 
 
+class Contact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=80)
+    email: str = Field(..., max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class VisitArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_id: str = Field(..., description="CSO / Order Reference Number")
+    visit_date: date
+    contact: Contact
+    parts: list[str] = Field(default_factory=list, max_length=5)
+    onsite: bool = True
+
+
 class AgentState(TypedDict, total=False):
     order_id: str
     proposed_amount: float
@@ -37,6 +55,7 @@ class AgentState(TypedDict, total=False):
     ai_reason: str
     part_name: str  # set for a replacement instead of a refund
     quantity: int
+    visit: dict  # set for a service visit
     status: str
     result_message: str
 
@@ -103,7 +122,33 @@ def replacement_gate_node(state: AgentState, config: RunnableConfig) -> AgentSta
                                   + (f" (ref {reference})" if reference else "")}
 
 
+def visit_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
+    args = VisitArgs.model_validate(state["visit"])
+    decision = hitl_gate(
+        workflow_name="service_visit_v1",
+        node_name="visit_gate_node",
+        tool_name="schedule_visit",
+        args_model=args,
+        risk_level="MEDIUM",
+        summary=f"Schedule a service visit on {args.visit_date} for {args.order_id}",
+        editable_fields=["visit_date", "contact", "parts", "onsite"],
+        context_snapshot={"order_id": args.order_id},
+    )
+    if decision.action == "REJECT":
+        return {"status": "REJECTED", "result_message": decision.reason}
+
+    final = VisitArgs.model_validate(decision.final_args or args.model_dump(mode="json"))
+    with tracer.start_as_current_span("tool.schedule_visit"):
+        reference = actions.execute("schedule_visit", final.model_dump(mode="json"),
+                                    action_key(config, "schedule_visit"))
+        return {"status": "COMPLETED",
+                "result_message": f"Visit booked for {final.visit_date}"
+                                  + (f" (ref {reference})" if reference else "")}
+
+
 def which_gate(state: AgentState) -> str:
+    if state.get("visit"):
+        return "visit_gate_node"
     return "replacement_gate_node" if state.get("part_name") else "approval_gate_node"
 
 
@@ -114,7 +159,9 @@ def build_refund_graph(checkpointer):
     g.add_edge(START, "propose_refund")
     g.add_node("replacement_gate_node", replacement_gate_node)
     g.add_conditional_edges("propose_refund", which_gate,
-                            ["approval_gate_node", "replacement_gate_node"])
+                            ["approval_gate_node", "replacement_gate_node", "visit_gate_node"])
     g.add_edge("approval_gate_node", END)
     g.add_edge("replacement_gate_node", END)
+    g.add_node("visit_gate_node", visit_gate_node)
+    g.add_edge("visit_gate_node", END)
     return g.compile(checkpointer=checkpointer)

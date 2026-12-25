@@ -66,7 +66,7 @@ import { AuthService } from './auth.service';
 export class Users implements OnInit {
   private api = inject(ApiService);
   private auth = inject(AuthService);
-  readonly roles = ['OPERATOR', 'APPROVER', 'ADMIN', 'AUDITOR'];
+  readonly roles = ['OPERATOR', 'APPROVER', 'FINANCE_APPROVER', 'ADMIN', 'AUDITOR'];
   readonly users = signal<UserAccount[]>([]);
   readonly message = signal('');
   readonly error = signal('');

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
-from . import audit, events, notify, telemetry
+from . import audit, events, guardrails, notify, policies, telemetry
 from .auth import require
 from .db import HITLRequest
 
@@ -88,6 +88,8 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
     payload.pop("gate_version")
     row = HITLRequest(thread_id=thread_id,
                       checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], created_by=user, **payload)
+    row.assigned_role = guardrails.assigned_role(
+        await policies.load(state.sessions), row.tool_name, row.proposed_args)
     async with state.sessions() as db:
         db.add(row)
         await db.commit()
