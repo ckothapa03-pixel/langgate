@@ -65,9 +65,27 @@ export interface Decision {
   modified_args?: Record<string, FieldValue>;
 }
 
+export interface UserAccount {
+  username: string;
+  role: string;
+  active: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
+
+  users() {
+    return this.http.get<UserAccount[]>('/api/v1/users');
+  }
+
+  createUser(username: string, password: string, role: string) {
+    return this.http.post('/api/v1/users', { username, password, role });
+  }
+
+  updateUser(username: string, changes: { role?: string; active?: boolean; password?: string }) {
+    return this.http.patch(`/api/v1/users/${encodeURIComponent(username)}`, changes);
+  }
 
   list() {
     return this.http.get<HitlRequest[]>('/api/v1/requests');

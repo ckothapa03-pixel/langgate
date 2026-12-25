@@ -28,6 +28,7 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     db = sqlite3.connect(tmp_path / "langgate.db")
     db.execute("ALTER TABLE hitl_requests DROP COLUMN decided_at")
     db.execute("DROP TABLE revoked_sessions")
+    db.execute("DROP TABLE users")
     db.execute("DROP TABLE alembic_version")
     db.commit()
     db.close()

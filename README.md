@@ -7,6 +7,19 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 
 **Stack:** Python, LangGraph, FastAPI, PostgreSQL / SQLite, Redis, Angular, Docker
 
+## Screenshots
+**Review:** edit the agent's proposal and compare before and after.
+
+![Review screen](docs/screenshots/review.png)
+
+**Audit log:** every decision, with hash-chain verification.
+
+![Audit log](docs/screenshots/audit-log.png)
+
+**Users:** admins manage accounts and roles.
+
+![User management](docs/screenshots/users.png)
+
 ## Features
 - `hitl_gate()` SDK built on LangGraph `interrupt()`
 - Review form generated from the tool's JSON Schema
@@ -24,12 +37,14 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Sign-in limit: 5 attempts per user and address, then a 5-minute wait
 - GitHub Actions runs the tests and the frontend build on every push
 - Signing out ends the session on the server, including copied tokens
+- Admin screen to add users, change roles, reset passwords and disable accounts
 - JWT login with an HttpOnly refresh cookie and role-based access
 - Live queue updates with Server-Sent Events and Redis Pub/Sub
 
 ## Demo logins
-Users `operator`, `approver`, `admin` and `auditor`. The local development password is
-`langgate-dev` (change it with `DEMO_PASSWORD`).
+On first start, when there are no users, LangGate creates `operator`, `approver`, `admin`
+and `auditor` with the password `langgate-dev` (set `DEMO_PASSWORD` before the first
+start to use another). Sign in as `admin` to reset passwords or add your own users.
 
 ## Run with Docker (PostgreSQL)
 ```bash
@@ -63,4 +78,5 @@ Edit `backend/app/db.py`, then from `backend` run
 `app/migrations/versions`, and restart the API.
 
 ## Status
-Early development. Users are demo accounts, so do not deploy it.
+A working prototype. The payment call is a stub, and the demo passwords are public,
+so change them before anyone else can reach it.

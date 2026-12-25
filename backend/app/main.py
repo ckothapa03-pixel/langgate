@@ -17,7 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
-from . import migrate
+from . import migrate, users
 from .auth import require
 from .db import AuditLog, Claim, HITLRequest, now_iso
 from .runtime.refund_agent import build_refund_graph
@@ -85,6 +85,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             await conn.run_sync(migrate.upgrade)
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+            await auth.seed_demo_users(app.state.sessions)
             app.state.graph = build_refund_graph(saver)
             app.state.broker = events.create_broker()
             app.state.policies = guardrails.load_policies()
@@ -99,6 +100,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(timetravel.router)
     app.include_router(claims.router)
+    app.include_router(users.router)
 
     @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
     async def start_run(body: RunPayload, request: Request,

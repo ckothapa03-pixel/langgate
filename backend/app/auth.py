@@ -1,4 +1,5 @@
-"""JWT login and role checks. Demo users only: replace with a users table or OIDC."""
+"""JWT login and role checks, with users stored in the database."""
+import asyncio
 import hashlib
 import hmac
 import os
@@ -10,9 +11,9 @@ import jwt
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
-from .db import RevokedSession
+from .db import Account, RevokedSession
 
 # Random if unset: restarting the server then signs everyone out.
 SECRET = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
@@ -46,9 +47,31 @@ def hash_password(password: str, salt: bytes) -> bytes:
     return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
-_salt = secrets.token_bytes(16)
-_password_hash = hash_password(os.getenv("DEMO_PASSWORD", "langgate-dev"), _salt)
-USERS = {"operator": "OPERATOR", "approver": "APPROVER", "admin": "ADMIN", "auditor": "AUDITOR"}
+ROLES = ("OPERATOR", "APPROVER", "ADMIN", "AUDITOR")
+DEMO_USERS = {"operator": "OPERATOR", "approver": "APPROVER", "admin": "ADMIN", "auditor": "AUDITOR"}
+
+
+def password_fields(password: str) -> dict:
+    salt = secrets.token_bytes(16)
+    return {"password_salt": salt.hex(), "password_hash": hash_password(password, salt).hex()}
+
+
+def password_matches(password: str, row: Account | None) -> bool:
+    # Hash even for unknown users, so response time does not reveal which names exist.
+    salt = bytes.fromhex(row.password_salt) if row else bytes(16)
+    digest = hash_password(password, salt).hex()
+    return hmac.compare_digest(digest, row.password_hash if row else "0" * 128)
+
+
+async def seed_demo_users(sessions):
+    """Create the four demo users, only when there are no users at all."""
+    async with sessions() as db:
+        if await db.scalar(select(Account.username).limit(1)):
+            return
+        password = os.getenv("DEMO_PASSWORD", "langgate-dev")
+        db.add_all(Account(username=name, role=role, **password_fields(password))
+                   for name, role in DEMO_USERS.items())
+        await db.commit()
 
 
 class User(BaseModel):
@@ -61,19 +84,20 @@ class Login(BaseModel):
     password: str
 
 
-def make_token(username: str, kind: str, seconds: int, sid: str | None = None) -> str:
+def make_token(username: str, kind: str, seconds: int, sid: str | None = None,
+               ver: int = 1) -> str:
     # "sid" is shared by every token from one sign-in, so signing out can end them all.
-    return jwt.encode({"sub": username, "typ": kind, "sid": sid or secrets.token_hex(16),
+    return jwt.encode({"sub": username, "typ": kind, "sid": sid or secrets.token_hex(16), "ver": ver,
                        "exp": int(time.time()) + seconds}, SECRET, algorithm="HS256")
 
 
 def decode(token: str, kind: str) -> dict:
     try:
         claims = jwt.decode(token, SECRET, algorithms=["HS256"],
-                            options={"require": ["sub", "typ", "sid", "exp"]})
+                            options={"require": ["sub", "typ", "sid", "ver", "exp"]})
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Invalid or expired token")
-    if claims["typ"] != kind or claims["sub"] not in USERS:
+    if claims["typ"] != kind:
         raise HTTPException(401, "Invalid or expired token")
     return claims
 
@@ -83,8 +107,11 @@ async def read_token(request: Request, token: str, kind: str) -> tuple[User, str
     async with request.app.state.sessions() as db:
         if await db.get(RevokedSession, claims["sid"]):
             raise HTTPException(401, "You have signed out")
-    # The role comes from the server, never from the client.
-    return User(username=claims["sub"], role=USERS[claims["sub"]]), claims["sid"]
+        row = await db.get(Account, claims["sub"])
+    if not row or not row.active or row.session_version != claims["ver"]:
+        raise HTTPException(401, "This sign-in is no longer valid")
+    # The role is read from the database each time, so a change applies at once.
+    return User(username=row.username, role=row.role), claims["sid"]
 
 
 def seconds_left(token: str) -> float:
@@ -109,26 +136,29 @@ def require(*roles: str):
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 
-def session(response: Response, user: User, sid: str | None = None) -> dict:
+def session(response: Response, user: User, ver: int, sid: str | None = None) -> dict:
     sid = sid or secrets.token_hex(16)
     response.set_cookie(
-        COOKIE, make_token(user.username, "refresh", REFRESH_SECONDS, sid),
+        COOKIE, make_token(user.username, "refresh", REFRESH_SECONDS, sid, ver),
         max_age=REFRESH_SECONDS, httponly=True, samesite="strict", path="/api/v1/auth",
         secure=os.getenv("COOKIE_SECURE") == "true")
-    return {"access_token": make_token(user.username, "access", ACCESS_SECONDS, sid),
+    return {"access_token": make_token(user.username, "access", ACCESS_SECONDS, sid, ver),
             "user": user.model_dump()}
 
 
 @router.post("/login")
-def login(body: Login, request: Request, response: Response):
+async def login(body: Login, request: Request, response: Response):
     key = (body.username, request.client.host if request.client else "")
     count_attempt(key)
-    valid = hmac.compare_digest(hash_password(body.password, _salt), _password_hash)
-    if not valid or body.username not in USERS:
+    async with request.app.state.sessions() as db:
+        row = await db.get(Account, body.username)
+    # scrypt is deliberately slow, so keep it off the event loop.
+    valid = await asyncio.to_thread(password_matches, body.password, row)
+    if not valid or not row.active:
         raise HTTPException(401, "Wrong username or password")
     with _attempts_lock:
         _attempts.pop(key, None)  # a correct password starts the count again
-    return session(response, User(username=body.username, role=USERS[body.username]))
+    return session(response, User(username=row.username, role=row.role), row.session_version)
 
 
 @router.post("/refresh")
@@ -137,7 +167,9 @@ async def refresh(request: Request, response: Response,
     if not langgate_refresh:
         raise HTTPException(401, "Not signed in")
     user, sid = await read_token(request, langgate_refresh, "refresh")
-    return session(response, user, sid)
+    async with request.app.state.sessions() as db:
+        row = await db.get(Account, user.username)
+    return session(response, user, row.session_version, sid)
 
 
 @router.post("/logout", status_code=204)

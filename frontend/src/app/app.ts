@@ -8,10 +8,11 @@ import { GraphView } from './graph-view';
 import { History } from './history';
 import { Login } from './login';
 import { Review } from './review';
+import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History],
+  imports: [Review, Login, GraphView, AuditLog, History, Users],
   template: `
     @if (auth.user(); as user) {
     <header>
@@ -23,8 +24,13 @@ import { Review } from './review';
           <button (click)="newDemo(900)">+ High-risk refund</button>
         }
         @if (auth.canAudit()) {
-          <button (click)="showAudit.set(!showAudit())">
-            {{ showAudit() ? 'Back to queue' : 'Audit log' }}
+          <button (click)="toggle('audit')">
+            {{ view() === 'audit' ? 'Back to queue' : 'Audit log' }}
+          </button>
+        }
+        @if (user.role === 'ADMIN') {
+          <button (click)="toggle('users')">
+            {{ view() === 'users' ? 'Back to queue' : 'Users' }}
           </button>
         }
         <button (click)="signOut()">Sign out</button>
@@ -35,8 +41,10 @@ import { Review } from './review';
       <p class="message">{{ message() }}</p>
     }
 
-    @if (showAudit() && auth.canAudit()) {
+    @if (view() === 'audit' && auth.canAudit()) {
       <app-audit-log />
+    } @else if (view() === 'users' && user.role === 'ADMIN') {
+      <app-users />
     } @else {
     <main>
       <section>
@@ -112,7 +120,7 @@ export class App {
   );
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
-  readonly showAudit = signal(false);
+  readonly view = signal<'queue' | 'audit' | 'users'>('queue');
   private readonly now = signal(Date.now());
 
   private events = inject(EventsService);
@@ -165,13 +173,17 @@ export class App {
     });
   }
 
+  toggle(view: 'audit' | 'users') {
+    this.view.set(this.view() === view ? 'queue' : view);
+  }
+
   statusOf(request: HitlRequest) {
     return this.all().find((r) => r.id === request.id)?.status ?? request.status;
   }
 
   signOut() {
     this.auth.logout();
-    this.showAudit.set(false);
+    this.view.set('queue');
     this.selected.set(null);
     this.all.set([]);
     this.message.set('');

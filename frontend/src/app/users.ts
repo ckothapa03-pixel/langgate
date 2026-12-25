@@ -1,0 +1,130 @@
+// User management, shown to admins only. The server enforces the same rule.
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, OnInit, signal } from '@angular/core';
+import { ApiService, UserAccount } from './api.service';
+import { AuthService } from './auth.service';
+
+@Component({
+  selector: 'app-users',
+  template: `
+    <section>
+      <h2>Users</h2>
+      @if (message()) {
+        <p class="message">{{ message() }}</p>
+      }
+      @if (error()) {
+        <p class="error">{{ error() }}</p>
+      }
+
+      <table>
+        <tr>
+          <th>Username</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>New password</th>
+        </tr>
+        @for (u of users(); track u.username) {
+          <tr>
+            <td>{{ u.username }}</td>
+            <td>
+              <select #role [disabled]="isMe(u)" (change)="update(u, { role: role.value })">
+                @for (name of roles; track name) {
+                  <option [value]="name" [selected]="name === u.role">{{ name }}</option>
+                }
+              </select>
+            </td>
+            <td>
+              {{ u.active ? 'Active' : 'Disabled' }}
+              @if (!isMe(u)) {
+                <button (click)="update(u, { active: !u.active })">
+                  {{ u.active ? 'Disable' : 'Enable' }}
+                </button>
+              }
+            </td>
+            <td>
+              <input #pw type="password" autocomplete="new-password" />
+              <button (click)="update(u, { password: pw.value }); pw.value = ''">Reset</button>
+            </td>
+          </tr>
+        }
+      </table>
+
+      <h2>Add a user</h2>
+      <form class="toolbar" (submit)="add($event, name.value, secret.value, newRole.value)">
+        <input #name type="text" placeholder="username" autocomplete="off" />
+        <input #secret type="password" placeholder="password (8+)" autocomplete="new-password" />
+        <select #newRole>
+          @for (option of roles; track option) {
+            <option [value]="option">{{ option }}</option>
+          }
+        </select>
+        <button type="submit">Add user</button>
+      </form>
+    </section>
+  `,
+})
+export class Users implements OnInit {
+  private api = inject(ApiService);
+  private auth = inject(AuthService);
+  readonly roles = ['OPERATOR', 'APPROVER', 'ADMIN', 'AUDITOR'];
+  readonly users = signal<UserAccount[]>([]);
+  readonly message = signal('');
+  readonly error = signal('');
+
+  ngOnInit() {
+    this.load();
+  }
+
+  isMe(user: UserAccount) {
+    return user.username === this.auth.user()?.username;
+  }
+
+  load() {
+    this.api.users().subscribe({ next: (u) => this.users.set(u), error: (e) => this.failed(e) });
+  }
+
+  add(event: Event, username: string, password: string, role: string) {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    this.clear();
+    this.api.createUser(username.trim(), password, role).subscribe({
+      next: () => {
+        form.reset();
+        this.message.set(`Added ${username.trim()}.`);
+        this.load();
+      },
+      error: (e) => this.failed(e),
+    });
+  }
+
+  update(user: UserAccount, changes: { role?: string; active?: boolean; password?: string }) {
+    this.clear();
+    if (changes.password !== undefined && changes.password.length < 8) {
+      this.error.set('A password needs at least 8 characters.');
+      return;
+    }
+    this.api.updateUser(user.username, changes).subscribe({
+      next: () => {
+        this.message.set(`Updated ${user.username}.`);
+        this.load();
+      },
+      error: (e) => {
+        this.failed(e);
+        this.load(); // put the dropdown back to the saved value
+      },
+    });
+  }
+
+  private clear() {
+    this.message.set('');
+    this.error.set('');
+  }
+
+  private failed(error: HttpErrorResponse) {
+    this.error.set(
+      error.status === 422
+        ? 'Use 3 to 32 lowercase letters or numbers, and a password of 8+ characters.'
+        : (error.error?.detail ?? 'Could not reach the server.'),
+    );
+  }
+}
