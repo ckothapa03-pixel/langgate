@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import csv
 import io
 import json
@@ -13,7 +14,7 @@ from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import audit, auth, claims, events, guardrails, notify, recovery, sla, telemetry, timetravel
@@ -81,6 +82,20 @@ def to_csv(rows: list[dict]) -> str:
     writer.writerow(columns)
     writer.writerows([cell(row[c]) for c in columns] for row in rows)
     return out.getvalue()
+
+
+def make_cursor(row) -> str:
+    return base64.urlsafe_b64encode(f"{row.created_at}|{row.id}".encode()).decode()
+
+
+def read_cursor(cursor: str) -> list[str]:
+    try:
+        parts = base64.urlsafe_b64decode(cursor).decode().split("|")
+    except ValueError:
+        parts = []
+    if len(parts) != 2:
+        raise HTTPException(422, "Invalid cursor")
+    return parts
 
 
 def new_thread_id() -> str:
@@ -162,16 +177,31 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             "complaint": body.complaint, "ai_reason": proposal.reason}, user)
 
     @app.get("/api/v1/requests")
-    async def list_requests(request: Request, status: str | None = None,
-                            risk_level: str | None = None, limit: int = 50,
+    async def list_requests(request: Request, response: Response, status: str | None = None,
+                            risk_level: str | None = None,
+                            state: Literal["open", "decided"] | None = None,
+                            before: str | None = None, limit: int = 50,
                             user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
-        query = select(HITLRequest).order_by(HITLRequest.created_at.desc())
+        """Newest first. Pass the X-Next-Cursor response header back as `before` for more."""
+        limit = max(1, min(limit, 200))
+        query = select(HITLRequest).order_by(HITLRequest.created_at.desc(), HITLRequest.id.desc())
         if status:
             query = query.where(HITLRequest.status == status)
+        if state:
+            unfinished = HITLRequest.status.in_(("PENDING", "RESUMING"))
+            query = query.where(unfinished if state == "open" else ~unfinished)
         if risk_level:
             query = query.where(HITLRequest.risk_level == risk_level)
+        if before:
+            created_at, request_id = read_cursor(before)
+            query = query.where(or_(
+                HITLRequest.created_at < created_at,
+                and_(HITLRequest.created_at == created_at, HITLRequest.id < request_id)))
         async with request.app.state.sessions() as db:
-            rows = await db.scalars(query.limit(max(1, min(limit, 200))))
+            rows = list(await db.scalars(query.limit(limit + 1)))  # one extra: is there more?
+            if len(rows) > limit:
+                rows = rows[:limit]
+                response.headers["X-Next-Cursor"] = make_cursor(rows[-1])
             active = {c.request_id: c for c in await db.scalars(
                 select(Claim).where(Claim.expires_at > time.time()))}
             return [{**with_deadline(r),

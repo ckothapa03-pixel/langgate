@@ -1,5 +1,6 @@
 // The page: pending queue on the left, review form on the right.
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { forkJoin } from 'rxjs';
 import { ApiService, HitlRequest } from './api.service';
 import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
@@ -60,7 +61,16 @@ import { Users } from './users';
             {{ reading() ? 'Reading...' : 'Ask AI to propose an action' }}
           </button>
         }
-        <h2>Pending ({{ pending().length }})</h2>
+        <h2>Pending ({{ pending().length }}{{ morePending() ? '+' : '' }})</h2>
+        <label>
+          <span>Risk</span>
+          <select #risk (change)="filterRisk(risk.value)">
+            <option value="">All</option>
+            @for (level of risks; track level) {
+              <option [value]="level" [selected]="level === riskFilter()">{{ level }}</option>
+            }
+          </select>
+        </label>
         @for (r of pending(); track r.id) {
           <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
             <b [class]="r.risk_level">{{ r.risk_level }}</b> {{ r.summary }}
@@ -82,6 +92,9 @@ import { Users } from './users';
           </button>
         } @empty {
           <p>No decisions yet.</p>
+        }
+        @if (moreDecided()) {
+          <button (click)="showMore()">Show more</button>
         }
       </section>
 
@@ -126,10 +139,13 @@ export class App {
   private readonly all = signal<HitlRequest[]>([]);
   readonly pending = computed(() => this.all().filter((r) => r.status === 'PENDING'));
   readonly decided = computed(() =>
-    this.all()
-      .filter((r) => r.status !== 'PENDING' && r.status !== 'RESUMING')
-      .slice(0, 8),
+    this.all().filter((r) => r.status !== 'PENDING' && r.status !== 'RESUMING'),
   );
+  readonly risks = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+  readonly riskFilter = signal('');
+  readonly morePending = signal(false);
+  readonly moreDecided = signal(false);
+  private decidedLimit = 8;
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
   readonly failed = signal(false); // true shows the message in red
@@ -215,10 +231,29 @@ export class App {
 
   refresh() {
     if (!this.auth.user()) return;
-    this.api.list().subscribe({
-      next: (all) => this.all.set(all),
+    // Fetched separately, so decided requests never push pending ones off the list.
+    forkJoin({
+      open: this.api.list('open', 200, this.riskFilter()),
+      done: this.api.list('decided', this.decidedLimit, this.riskFilter()),
+    }).subscribe({
+      next: ({ open, done }) => {
+        this.all.set([...(open.body ?? []), ...(done.body ?? [])]);
+        this.morePending.set(open.headers.has('X-Next-Cursor'));
+        this.moreDecided.set(done.headers.has('X-Next-Cursor') && this.decidedLimit < 200);
+      },
       error: () => this.fail('Cannot reach the server. Is uvicorn running?'),
     });
+  }
+
+  filterRisk(risk: string) {
+    this.riskFilter.set(risk);
+    this.selected.set(null);
+    this.refresh();
+  }
+
+  showMore() {
+    this.decidedLimit = Math.min(this.decidedLimit + 20, 200);
+    this.refresh();
   }
 
   newDemo(amount: number) {

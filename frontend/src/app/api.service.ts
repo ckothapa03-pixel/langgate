@@ -88,8 +88,10 @@ export class ApiService {
     return this.http.patch(`/api/v1/users/${encodeURIComponent(username)}`, changes);
   }
 
-  list() {
-    return this.http.get<HitlRequest[]>('/api/v1/requests');
+  list(state: 'open' | 'decided', limit: number, risk: string) {
+    const params: Record<string, string | number> = { state, limit };
+    if (risk) params['risk_level'] = risk;
+    return this.http.get<HitlRequest[]>('/api/v1/requests', { params, observe: 'response' });
   }
 
   graph(id: string) {
