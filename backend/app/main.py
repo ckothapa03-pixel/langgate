@@ -153,8 +153,12 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                                    user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
         thread_id = new_thread_id()
         proposal = await llm.propose_from_complaint(body.complaint, thread_id)
+        if proposal.action == "replacement":
+            chosen = {"part_name": proposal.part_name, "quantity": proposal.quantity}
+        else:
+            chosen = {"proposed_amount": proposal.refund_amount}
         return await create_run(request, thread_id, {
-            "order_id": proposal.order_id, "proposed_amount": proposal.refund_amount,
+            "order_id": proposal.order_id, **chosen,
             "complaint": body.complaint, "ai_reason": proposal.reason}, user)
 
     @app.get("/api/v1/requests")

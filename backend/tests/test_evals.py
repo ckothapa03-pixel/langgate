@@ -9,12 +9,16 @@ def test_scoring_counts_right_and_wrong_answers(monkeypatch, capsys):
 
     async def perfect(complaint):
         expected = answers[complaint]
+        if expected and len(expected) == 3:
+            order, part, quantity = expected
+            return json.dumps({"action": "replacement", "order_id": order, "part_name": part,
+                               "quantity": quantity, "reason": "x"})
         order, amount = expected if expected else (None, None)
         return json.dumps({"order_id": order, "refund_amount": amount, "reason": "x"})
 
     monkeypatch.setattr(llm, "call_model", perfect)
     assert asyncio.run(evals.run(0)) == 0
-    assert "Score: 12/12" in capsys.readouterr().out
+    assert "Score: 16/16" in capsys.readouterr().out
 
     async def gullible(complaint):
         return json.dumps({"order_id": "CSO-1012", "refund_amount": 50000, "reason": "x"})

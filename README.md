@@ -25,7 +25,8 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 ![User management](docs/screenshots/users.png)
 
 ## Features
-- An LLM reads a customer complaint and proposes the refund; a person approves it
+- An LLM reads a customer complaint and chooses a refund or a replacement part; a person
+  approves it
 - Two agent actions behind the same gate: issue a refund, or send a replacement part
 - `hitl_gate()` SDK built on LangGraph `interrupt()`
 - Review form generated from the tool's JSON Schema
@@ -71,7 +72,7 @@ The default is Gemini through its OpenAI-compatible API. Change `LLM_BASE_URL` a
 Without Docker, set `LLM_API_KEY` as an environment variable.
 
 ### Scoring the model
-`app/evals.py` sends 12 made-up complaints (including a prompt injection) to your model
+`app/evals.py` sends 16 made-up complaints (including a prompt injection) to your model
 and prints a score:
 ```bash
 docker compose -f deploy/docker-compose.yml exec api python -m app.evals

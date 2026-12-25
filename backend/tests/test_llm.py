@@ -26,7 +26,21 @@ def test_complaint_becomes_a_pending_request(client, monkeypatch):  # noqa: F811
     assert decide(client, row["id"], "APPROVE").json()["result_message"] == "Refunded INR 800.00"
 
 
+def test_complaint_can_become_a_replacement(client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(llm, "call_model", fake(
+        {"action": "replacement", "order_id": "CSO-555", "part_name": "battery",
+         "quantity": None, "refund_amount": None, "reason": "Battery failed."}))
+    text = "Order CSO-555: please send a new battery."
+    r = client.post(URL, headers=APPROVER, json={"complaint": text})
+    assert r.status_code == 201, r.text
+    row = client.get(f"/api/v1/requests/{r.json()['request_id']}", headers=APPROVER).json()
+    assert row["tool_name"] == "send_replacement" and row["proposed_args"]["quantity"] == 1
+    assert row["context_snapshot"]["complaint"] == text
+
+
 @pytest.mark.parametrize("answer", [
+    {"action": "replacement", "order_id": "CSO-555", "part_name": "mouse", "reason": "x"},
+    "[]",
     "not json",
     {"order_id": None, "refund_amount": 800, "reason": "x"},
     {"order_id": "CSO-999", "refund_amount": 800, "reason": "made-up order"},

@@ -78,7 +78,8 @@ def replacement_gate_node(state: AgentState) -> AgentState:
         risk_level="HIGH" if args.part_name == "screen" else "MEDIUM",
         summary=f"Send {args.quantity} x {args.part_name} for {args.order_id}",
         editable_fields=["part_name", "quantity", "express_shipping"],
-        context_snapshot={"order_id": args.order_id},
+        context_snapshot={"order_id": args.order_id,
+                          **{k: state[k] for k in ("complaint", "ai_reason") if state.get(k)}},
     )
     if decision.action == "REJECT":
         return {"status": "REJECTED", "result_message": decision.reason}

@@ -57,7 +57,7 @@ import { Users } from './users';
             placeholder="Order CSO-12345: my laptop battery failed, please refund Rs 800."
           ></textarea>
           <button [disabled]="reading()" (click)="readComplaint(complaint)">
-            {{ reading() ? 'Reading...' : 'Ask AI to propose a refund' }}
+            {{ reading() ? 'Reading...' : 'Ask AI to propose an action' }}
           </button>
         }
         <h2>Pending ({{ pending().length }})</h2>
