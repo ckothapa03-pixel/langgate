@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import uuid
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
 from sqlalchemy import func, select
@@ -63,25 +64,39 @@ def compute_hash(prev_hash: str, record: dict) -> str:
     return hashlib.sha256(f"{prev_hash}|{canonical}".encode()).hexdigest()
 
 
-async def append(sessions, *, request_id, thread_id, event_type, actor_id,
-                 before_state=None, after_state=None, reason=None) -> int:
+async def add(db, *, request_id, thread_id, event_type, actor_id,
+              before_state=None, after_state=None, reason=None) -> int:
+    """Add a record to the caller's transaction. Use inside `transaction()`, then commit."""
+    if db.bind.dialect.name == "postgresql":
+        # Held until commit, so several API replicas cannot fork the chain.
+        await db.execute(select(func.pg_advisory_xact_lock(4821)))
+    last = await db.scalar(select(AuditLog).order_by(AuditLog.seq_id.desc()).limit(1))
+    prev = last.record_hash if last else GENESIS
+    record = dict(request_id=request_id, thread_id=thread_id, event_type=event_type,
+                  actor_id=actor_id, before_state=before_state,
+                  after_state=after_state, reason=reason, created_at=now_iso())
+    if actor_id != "SYSTEM":
+        record = with_extras(record, {"ip_address": client_ip.get(),
+                                      "user_agent": user_agent.get(),
+                                      "actor_role": actor_role.get()})
+    row = AuditLog(**record, prev_hash=prev, record_hash=compute_hash(prev, record))
+    db.add(row)
+    await db.flush()
+    return row.seq_id
+
+
+@asynccontextmanager
+async def transaction(sessions):
+    """A change and its audit record are saved together, or not at all."""
     async with _lock, sessions() as db:
-        if db.bind.dialect.name == "postgresql":
-            # Held until commit, so several API replicas cannot fork the chain.
-            await db.execute(select(func.pg_advisory_xact_lock(4821)))
-        last = await db.scalar(select(AuditLog).order_by(AuditLog.seq_id.desc()).limit(1))
-        prev = last.record_hash if last else GENESIS
-        record = dict(request_id=request_id, thread_id=thread_id, event_type=event_type,
-                      actor_id=actor_id, before_state=before_state,
-                      after_state=after_state, reason=reason, created_at=now_iso())
-        if actor_id != "SYSTEM":
-            record = with_extras(record, {"ip_address": client_ip.get(),
-                                          "user_agent": user_agent.get(),
-                                          "actor_role": actor_role.get()})
-        row = AuditLog(**record, prev_hash=prev, record_hash=compute_hash(prev, record))
-        db.add(row)
+        yield db
+
+
+async def append(sessions, **record) -> int:
+    async with transaction(sessions) as db:
+        seq_id = await add(db, **record)
         await db.commit()
-        return row.seq_id
+        return seq_id
 
 
 async def verify(sessions) -> dict:

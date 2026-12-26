@@ -23,10 +23,11 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
 from . import llm, migrate, users
+from . import execution
 from .redact import redact
 from . import policies
 from .auth import require
-from .db import AuditLog, Claim, HITLRequest, now_iso
+from .db import AuditLog, Claim, ExecutionJob, HITLRequest, OrderLock, now_iso
 from .runtime.refund_agent import build_refund_graph
 
 
@@ -141,7 +142,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         await engine.dispose()
 
     logs.setup()
-    app = FastAPI(title="LangGate", lifespan=lifespan)
+    # No public API explorer on a real deployment.
+    hidden = {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="LangGate", lifespan=lifespan,
+                  **(hidden if settings.production() else {}))
     app.add_middleware(audit.Caller)
     if origins := settings.cors_origins():
         # Only needed when the web app is served from a different address than the API.
@@ -156,6 +160,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.include_router(claims.router)
     app.include_router(users.router)
     app.include_router(policies.router)
+    app.include_router(execution.router)
 
     async def create_run(request: Request, thread_id: str, inputs: dict, user: str) -> dict:
         graph, sessions = request.app.state.graph, request.app.state.sessions
@@ -291,7 +296,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         config = {"configurable": {"thread_id": row.thread_id}}
         history = [s async for s in graph.aget_state_history(config)]  # newest first
         visited = {name for snapshot in history for name in snapshot.next}
-        finished = row.status not in ("PENDING", "RESUMING")
+        finished = row.status not in ("PENDING", "RESUMING", "UNKNOWN")
         gate = {"APPROVED": "done", "EDITED": "done", "REJECTED": "rejected",
                 "FAILED": "rejected", "EXPIRED": "rejected"}.get(row.status, "paused")
 
@@ -362,7 +367,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             if message:
                 raise HTTPException(403, message)
 
-        async with sessions() as db:
+        event = execution.EVENTS[body.action]
+        # The status change, the job, the order lock and the audit record are saved together,
+        # before anything can run.
+        async with audit.transaction(sessions) as db:
             try:
                 result = await db.execute(
                     update(HITLRequest)
@@ -371,55 +379,39 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                            ~claims.held_by_someone_else(request_id, user))
                     .values(status="RESUMING", version=HITLRequest.version + 1,
                             idempotency_key=idempotency_key))
-                await db.commit()
             except IntegrityError:  # the key is unique across all requests
                 raise HTTPException(409, "This Idempotency-Key was used for a different request")
-        if result.rowcount != 1:
-            raise HTTPException(409, "Already processed, claimed by someone else, or out of date")
+            if result.rowcount != 1:
+                raise HTTPException(409, "Already processed, claimed by someone else, or out of date")
+            db.add(ExecutionJob(request_id=request_id, decision=body.action, final_args=final,
+                                reviewer=user, reason=body.reason))
+            order = str(final.get("order_id", ""))
+            if (body.action != "REJECT" and order and row.tool_name in execution.ONCE_PER_ORDER
+                    and not execution.repeats_allowed()):
+                db.add(OrderLock(tool_name=row.tool_name, order_id=order, request_id=request_id))
+                try:
+                    await db.flush()
+                except IntegrityError:
+                    raise HTTPException(409, f"Order {order} already has an approved "
+                                             f"{row.tool_name.replace('_', ' ')}")
+            seq = await audit.add(db, request_id=request_id, thread_id=row.thread_id,
+                                  event_type=event, actor_id=user,
+                                  before_state=row.proposed_args,
+                                  after_state=None if body.action == "REJECT" else final,
+                                  reason=body.reason)
+            await db.commit()
         await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
-
-        # Record the decision before the tool can run.
-        event = {"APPROVE": "APPROVED", "EDIT_AND_APPROVE": "EDITED",
-                 "REJECT": "REJECTED"}[body.action]
-        seq = await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
-                                 event_type=event, actor_id=user,
-                                 before_state=row.proposed_args,
-                                 after_state=None if body.action == "REJECT" else final,
-                                 reason=body.reason)
-
-        async def finish(status: str):
-            async with sessions() as db:
-                await db.execute(update(HITLRequest).where(HITLRequest.id == request_id).values(
-                    status=status, final_args=None if body.action == "REJECT" else final,
-                    decided_by=user, decision_reason=body.reason,
-                    decided_at=now_iso()))
-                await db.commit()
 
         try:
-            with telemetry.span("workflow.resume", row.thread_id, request_id=request_id,
-                                checkpoint_id=row.checkpoint_id, action=body.action, user=user,
-                                waited_seconds=telemetry.seconds_since(row.created_at, now_iso())):
-                output = await graph.ainvoke(
-                    Command(resume={"action": body.action, "final_args": final,
-                                    "reviewer_id": user, "reason": body.reason,
-                                    "decided_at": now_iso()}),
-                    {"configurable": {"thread_id": row.thread_id}})
-        except Exception as exc:
-            await finish("FAILED")
-            await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
-                               event_type="FAILED", actor_id="SYSTEM", reason=str(exc))
-            if isinstance(exc, actions.ActionError):
-                await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
-                raise HTTPException(502, str(exc))
-            raise HTTPException(500, "Graph resume failed")
-
-        await finish(event)
-        await audit.append(sessions, request_id=request_id, thread_id=row.thread_id,
-                           event_type="RESUMED", actor_id=user,
-                           after_state={"workflow_status": output["status"]})
+            output = await execution.run(request.app.state, request_id)
+        except execution.Unconfirmed as exc:
+            if exc.status == "ERROR":
+                raise HTTPException(500, "Graph resume failed")
+            raise HTTPException(502, str(exc))
+        if output is None:
+            raise HTTPException(409, "Another server is already carrying this out")
         logging.getLogger("langgate.decisions").info(
             "%s %s by %s", request_id, event, user, extra={"thread_id": row.thread_id})
-        await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
         return {"request_id": request_id, "thread_id": row.thread_id, "status": event,
                 "graph_execution_status": output["status"],
                 "result_message": output["result_message"], "audit_seq_id": seq}
@@ -428,13 +420,18 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     async def stream(request: Request, authorization: str = Header(""),
                      user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
         # End the stream when the access token expires; the browser then reconnects.
-        ends_at = time.time() + auth.seconds_left(authorization.split(" ", 1)[1])
+        token = authorization.split(" ", 1)[1]
+        ends_at = time.time() + auth.seconds_left(token)
 
         async def generate():
             async with request.app.state.broker.subscribe() as receive:
                 yield ": connected\n\n"
                 while (left := ends_at - time.time()) > 0:
                     event = await receive(min(15, left))
+                    try:  # disabled, signed out or password reset since connecting
+                        await auth.read_token(request, token, "access")
+                    except HTTPException:
+                        break
                     # A comment line keeps idle connections open.
                     yield f"data: {json.dumps(event)}\n\n" if event else ": ping\n\n"
 
@@ -466,6 +463,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/v1/audit-logs/verify")
     async def verify_audit(request: Request, user: str = Depends(require("ADMIN", "AUDITOR"))):
         return await audit.verify(request.app.state.sessions)
+
+    @app.get("/api/v1/config")
+    async def config():
+        return {"demo": not settings.production()}  # shows or hides the demo buttons
 
     # For Docker and load balancers. Like /metrics, nginx does not expose these.
     @app.get("/health")

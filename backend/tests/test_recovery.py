@@ -14,7 +14,7 @@ HEADERS = {"Authorization": f"Bearer {make_token('admin', 'access', 600)}"}
 
 @pytest.mark.parametrize("crash,expected", [
     ("before_decision_logged", "PENDING"),
-    ("after_decision_logged", "FAILED"),
+    ("after_decision_logged", "UNKNOWN"),
     ("after_workflow_finished", "APPROVED"),
 ])
 def test_stuck_request_is_repaired(tmp_path, crash, expected):

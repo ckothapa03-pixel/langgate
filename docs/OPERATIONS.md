@@ -25,3 +25,16 @@ helm install langgate deploy/helm/langgate --set ingress.enabled=true
 ```
 Keep `production.env` out of Git. Behind an ingress, the audit log records the ingress address
 unless nginx is told to trust it (see `deploy/nginx.https.conf`).
+
+## Unknown outcomes
+A request is UNKNOWN when the action may or may not have happened: the service did not
+answer, answered without a reference, or the server stopped part way. It is never repeated
+on its own. An admin checks the payment or shipping service, then chooses one of:
+- **It was done**: record the transaction reference.
+- **It was not done**: the request becomes FAILED and the order is free again.
+- **Try again safely**: sends the same Idempotency-Key. Use only if your service ignores
+  keys it has already handled.
+
+## One action per order
+An order can have one approved refund and one approved replacement. For partial refunds,
+set `ALLOW_REPEAT_ACTIONS=true` and enforce the refundable balance in your payment service.

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from . import audit
+from . import audit, settings
 from .auth import User, count_attempt, password_fields, password_matches, require, session
 from .db import Account
 
@@ -33,6 +33,12 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=12, max_length=128)
 
 
+def check_strength(password: str | None):
+    if password and settings.production() and (
+            len(password) < settings.MIN_PASSWORD or password == settings.PUBLIC_PASSWORD):
+        raise HTTPException(422, f"Use at least {settings.MIN_PASSWORD} characters")
+
+
 def public(row: Account) -> dict:
     return {"username": row.username, "role": row.role, "active": row.active}
 
@@ -50,6 +56,7 @@ async def list_users(request: Request, admin: str = Depends(require("ADMIN"))):
 
 @router.post("", status_code=201)
 async def create_user(body: NewUser, request: Request, admin: str = Depends(require("ADMIN"))):
+    check_strength(body.password)
     fields = await asyncio.to_thread(password_fields, body.password)
     row = Account(username=body.username, role=body.role, active=True, **fields)
     async with request.app.state.sessions() as db:
@@ -68,6 +75,7 @@ async def update_user(username: str, body: Changes, request: Request,
     # Stops an admin locking everyone out, themselves included.
     if username == admin and (body.role not in (None, "ADMIN") or body.active is False):
         raise HTTPException(409, "You cannot remove your own admin access")
+    check_strength(body.password)
     fields = (await asyncio.to_thread(password_fields, body.password)) if body.password else {}
     async with request.app.state.sessions() as db:
         row = await db.get(Account, username)

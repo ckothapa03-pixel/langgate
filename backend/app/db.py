@@ -51,6 +51,30 @@ class Claim(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
+class ExecutionJob(Base):
+    """An approved decision that still has to be carried out or confirmed (migration 0012)."""
+
+    __tablename__ = "execution_jobs"
+
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    decision: Mapped[str] = mapped_column(String(24))  # APPROVE, EDIT_AND_APPROVE or REJECT
+    final_args: Mapped[dict] = mapped_column(JSON)
+    reviewer: Mapped[str] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[float] = mapped_column(Float, default=0)
+
+
+class OrderLock(Base):
+    """One refund and one replacement per order (migration 0012)."""
+
+    __tablename__ = "order_locks"
+
+    tool_name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    order_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(36), index=True)
+
+
 class Policy(Base):
     __tablename__ = "policies"
 

@@ -99,6 +99,23 @@ export interface Policy {
 export class ApiService {
   private http = inject(HttpClient);
 
+  config() {
+    return this.http.get<{ demo: boolean }>('/api/v1/config');
+  }
+
+  unknown() {
+    const params = { status: 'UNKNOWN', limit: 200 };
+    return this.http.get<HitlRequest[]>('/api/v1/requests', { params });
+  }
+
+  resolve(id: string, outcome: 'DONE' | 'NOT_DONE' | 'RETRY', reason: string, reference: string) {
+    return this.http.post<{ status: string }>(`/api/v1/requests/${id}/resolve`, {
+      outcome,
+      reason,
+      reference,
+    });
+  }
+
   policies() {
     return this.http.get<Policy[]>('/api/v1/policies');
   }

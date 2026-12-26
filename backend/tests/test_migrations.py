@@ -36,6 +36,8 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     db.execute("ALTER TABLE audit_logs DROP COLUMN actor_role")
     db.execute("ALTER TABLE hitl_requests DROP COLUMN created_by")
     db.execute("ALTER TABLE audit_logs DROP COLUMN ip_address")
+    db.execute("DROP TABLE execution_jobs")
+    db.execute("DROP TABLE order_locks")
     db.execute("DROP TABLE alembic_version")
     db.commit()
     db.close()
@@ -43,3 +45,6 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     with TestClient(create_app(str(tmp_path))) as c:
         row = c.get(f"/api/v1/requests/{rid}", headers=APPROVER).json()
         assert row["status"] == "APPROVED" and row["decided_at"]
+    db = sqlite3.connect(tmp_path / "langgate.db")  # the old refund still counts
+    assert db.execute("SELECT order_id, request_id FROM order_locks").fetchall() == [("CSO-98421", rid)]
+    db.close()

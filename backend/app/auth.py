@@ -20,6 +20,7 @@ from .db import Account, RevokedSession
 SECRET = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
 ACCESS_SECONDS = 15 * 60
 REFRESH_SECONDS = 8 * 60 * 60
+MAX_SESSION_SECONDS = 12 * 60 * 60  # then sign in again, however active
 COOKIE = "langgate_refresh"
 MAX_ATTEMPTS = 5
 # Per username from all addresses together, because an address can be faked.
@@ -88,10 +89,11 @@ class Login(BaseModel):
 
 
 def make_token(username: str, kind: str, seconds: int, sid: str | None = None,
-               ver: int = 1) -> str:
+               ver: int = 1, started: int | None = None) -> str:
     # "sid" is shared by every token from one sign-in, so signing out can end them all.
+    now = int(time.time())
     return jwt.encode({"sub": username, "typ": kind, "sid": sid or secrets.token_hex(16), "ver": ver,
-                       "exp": int(time.time()) + seconds}, SECRET, algorithm="HS256")
+                       "exp": now + seconds, "start": started or now}, SECRET, algorithm="HS256")
 
 
 def decode(token: str, kind: str) -> dict:
@@ -142,11 +144,16 @@ def require(*roles: str):
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 
-def session(response: Response, user: User, ver: int, sid: str | None = None) -> dict:
+def session(response: Response, user: User, ver: int, sid: str | None = None,
+            started: int | None = None) -> dict:
     sid = sid or secrets.token_hex(16)
+    started = started or int(time.time())
+    lifetime = min(REFRESH_SECONDS, started + MAX_SESSION_SECONDS - int(time.time()))
+    if lifetime <= 0:
+        raise HTTPException(401, "Your sign-in is too old. Sign in again.")
     response.set_cookie(
-        COOKIE, make_token(user.username, "refresh", REFRESH_SECONDS, sid, ver),
-        max_age=REFRESH_SECONDS, httponly=True, samesite="strict", path="/api/v1/auth",
+        COOKIE, make_token(user.username, "refresh", lifetime, sid, ver, started),
+        max_age=lifetime, httponly=True, samesite="strict", path="/api/v1/auth",
         secure=os.getenv("COOKIE_SECURE") == "true")
     return {"access_token": make_token(user.username, "access", ACCESS_SECONDS, sid, ver),
             "user": user.model_dump()}
@@ -184,7 +191,8 @@ async def refresh(request: Request, response: Response,
     user, sid = await read_token(request, langgate_refresh, "refresh")
     async with request.app.state.sessions() as db:
         row = await db.get(Account, user.username)
-    return session(response, user, row.session_version, sid)
+    started = decode(langgate_refresh, "refresh").get("start")
+    return session(response, user, row.session_version, sid, started)
 
 
 @router.post("/logout", status_code=204)

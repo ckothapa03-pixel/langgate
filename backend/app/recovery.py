@@ -10,8 +10,8 @@ import time
 
 from sqlalchemy import select, update
 
-from . import audit, events, sla
-from .db import AuditLog, HITLRequest
+from . import audit, events, execution, sla
+from .db import AuditLog, ExecutionJob, HITLRequest
 
 STUCK_AFTER = float(os.getenv("STUCK_AFTER_SECONDS", "120"))
 CHECK_EVERY = 30
@@ -20,6 +20,12 @@ log = logging.getLogger("langgate.recovery")
 
 
 async def recover(state, row: HITLRequest):
+    async with state.sessions() as db:
+        job = await db.get(ExecutionJob, row.id)
+    if job:
+        await execution.recover_job(state, row, job)
+        return
+    # No job: an expiry, or a request from before jobs existed.
     async with state.sessions() as db:
         decision = await db.scalar(
             select(AuditLog)
@@ -37,9 +43,12 @@ async def recover(state, row: HITLRequest):
                   "decided_by": decision.actor_id, "decision_reason": decision.reason}
         event, note = "RECOVERED", "Workflow had finished; status restored"
     else:
-        note = "Interrupted: check whether the action ran before retrying it by hand"
-        values = {"status": "FAILED", "decided_by": decision.actor_id, "decision_reason": note}
-        event = "FAILED"
+        nothing_ran = decision.event_type in ("REJECTED", "EXPIRED")
+        note = ("Interrupted before the workflow ended" if nothing_ran else
+                "Interrupted: check whether the action ran before doing it by hand")
+        event = "FAILED" if nothing_ran else "UNKNOWN"
+        values = {"status": event, "decided_by": decision.actor_id, "decision_reason": note,
+                  "final_args": decision.after_state}
 
     async with state.sessions() as db:
         result = await db.execute(

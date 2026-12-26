@@ -668,6 +668,62 @@
     }
    }
   },
+  "/api/v1/requests/{request_id}/resolve": {
+   "post": {
+    "tags": [
+     "Execution"
+    ],
+    "summary": "Resolve",
+    "description": "For an UNKNOWN request, after checking the payment or shipping service.",
+    "operationId": "resolve_api_v1_requests__request_id__resolve_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Request Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Resolution"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/workflows/warranty_refund_v1/runs": {
    "post": {
     "summary": "Start Run",
@@ -1415,6 +1471,22 @@
     ]
    }
   },
+  "/api/v1/config": {
+   "get": {
+    "summary": "Config",
+    "operationId": "config_api_v1_config_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
   "/health": {
    "get": {
     "summary": "Health",
@@ -1686,6 +1758,33 @@
      "part_name"
     ],
     "title": "ReplacementPayload"
+   },
+   "Resolution": {
+    "properties": {
+     "outcome": {
+      "type": "string",
+      "pattern": "^(DONE|NOT_DONE|RETRY)$",
+      "title": "Outcome"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason"
+     },
+     "reference": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Reference",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "outcome",
+     "reason"
+    ],
+    "title": "Resolution"
    },
    "Rewind": {
     "properties": {

@@ -11,19 +11,20 @@ import { Login } from './login';
 import { Password } from './password';
 import { QueueFilters } from './queue-filters';
 import { Policies } from './policies';
+import { Resolve } from './resolve';
 import { Review } from './review';
 import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters],
+  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve],
   template: `
     @if (auth.user(); as user) {
     <header>
       <h1>LangGate</h1>
       <div>
         <span>{{ user.username }} ({{ user.role }})</span>
-        @if (auth.canStart()) {
+        @if (auth.canStart() && demo()) {
           <button (click)="newDemo(400)">+ New demo refund</button>
           <button (click)="newDemo(900)">+ High-risk refund</button>
           <button (click)="newReplacement()">+ Replacement part</button>
@@ -91,6 +92,15 @@ import { Users } from './users';
           <p>{{ filtered() ? 'No pending request matches.' : 'Nothing waiting. Create a demo refund.' }}</p>
         }
 
+        @if (unknown().length) {
+          <h2>Needs checking ({{ unknown().length }})</h2>
+          @for (r of unknown(); track r.id) {
+            <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
+              <b>UNKNOWN</b> {{ r.summary }}
+            </button>
+          }
+        }
+
         <h2>Recently decided</h2>
         @for (r of decided(); track r.id) {
           <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
@@ -123,6 +133,9 @@ import { Users } from './users';
             </p>
           }
           <app-graph [requestId]="r.id" [status]="statusOf(r)" />
+          @if (statusOf(r) === 'UNKNOWN' && auth.user()?.role === 'ADMIN') {
+            <app-resolve [request]="r" (done)="finished($event)" />
+          }
           <app-review [request]="r" (done)="finished($event)" />
           @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
             <app-history [request]="r" (reopened)="reopened($event)" />
@@ -145,8 +158,10 @@ export class App {
   private readonly all = signal<HitlRequest[]>([]);
   readonly pending = computed(() => this.all().filter((r) => r.status === 'PENDING'));
   readonly decided = computed(() =>
-    this.all().filter((r) => r.status !== 'PENDING' && r.status !== 'RESUMING'),
+    this.all().filter((r) => !['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status)),
   );
+  readonly unknown = signal<HitlRequest[]>([]);
+  readonly demo = signal(false);
   private readonly filters = signal<Record<string, string>>({});
   readonly filtered = computed(() =>
     Object.entries(this.filters()).some(([key, value]) => key !== 'sort' && value),
@@ -172,6 +187,7 @@ export class App {
 
   constructor() {
     this.auth.restore(); // stay signed in after a page reload
+    this.api.config().subscribe((c) => this.demo.set(c.demo));
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
     effect((onCleanup) => {
@@ -234,6 +250,7 @@ export class App {
     this.view.set('queue');
     this.selected.set(null);
     this.all.set([]);
+    this.unknown.set([]);
     this.notify('');
   }
 
@@ -248,9 +265,13 @@ export class App {
         sla_status: '',
         sort: 'newest',
       }),
+      unknown: this.api.unknown(),
     }).subscribe({
-      next: ({ open, done }) => {
-        this.all.set([...(open.body ?? []), ...(done.body ?? [])]);
+      next: ({ open, done, unknown }) => {
+        this.unknown.set(unknown);
+        // Listed once: an unknown request may also be among the recently decided.
+        const rest = (done.body ?? []).filter((r) => r.status !== 'UNKNOWN');
+        this.all.set([...(open.body ?? []), ...rest, ...unknown]);
         this.morePending.set(open.headers.has('X-Next-Cursor'));
         this.moreDecided.set(done.headers.has('X-Next-Cursor') && this.decidedLimit < 200);
       },

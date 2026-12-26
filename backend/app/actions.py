@@ -18,7 +18,11 @@ log = logging.getLogger("langgate.actions")
 
 
 class ActionError(RuntimeError):
-    pass
+    """The outcome is unknown: the action may or may not have happened."""
+
+
+class ActionRefused(ActionError):
+    """The service said no, so nothing happened."""
 
 
 def execute(tool_name: str, args: dict, key: str,
@@ -48,7 +52,10 @@ def execute(tool_name: str, args: dict, key: str,
                                           "Check whether the action ran before doing it by hand.")
                     return reference
                 if response.status_code < 500:  # a clear "no": retrying will not help
-                    raise ActionError(f"The action service refused it (HTTP {response.status_code})")
+                    # These answers can follow an action that did run, or that is still running.
+                    if response.status_code in (408, 409, 425):
+                        raise ActionError(f"The action service is unsure (HTTP {response.status_code})")
+                    raise ActionRefused(f"The action service refused it (HTTP {response.status_code})")
                 log.warning("Action attempt %s got HTTP %s", attempt, response.status_code)
             except httpx.HTTPError as exc:
                 log.warning("Action attempt %s failed: %s", attempt, type(exc).__name__)

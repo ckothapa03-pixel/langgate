@@ -1,0 +1,185 @@
+"""Carries out a recorded decision, and settles outcomes nobody confirmed.
+
+The decision, its audit record and a job are saved in one transaction before anything
+runs. A job that never started is safe to run later. A job that started and did not
+finish is UNKNOWN: it is never repeated unless an admin asks for it.
+"""
+import logging
+import os
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from langgraph.types import Command
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select, update
+
+from . import actions, audit, events, notify, telemetry
+from .auth import require
+from .db import ExecutionJob, HITLRequest, OrderLock, now_iso
+
+EVENTS = {"APPROVE": "APPROVED", "EDIT_AND_APPROVE": "EDITED", "REJECT": "REJECTED"}
+ONCE_PER_ORDER = ("issue_refund", "send_replacement")
+LEASE_SECONDS = float(os.getenv("STUCK_AFTER_SECONDS", "120"))
+log = logging.getLogger("langgate.execution")
+router = APIRouter(prefix="/api/v1/requests", tags=["Execution"])
+
+
+class Unconfirmed(Exception):
+    def __init__(self, message: str, status: str):
+        super().__init__(message)
+        self.status = status  # FAILED or UNKNOWN
+
+
+def repeats_allowed() -> bool:
+    return os.getenv("ALLOW_REPEAT_ACTIONS", "").strip().lower() == "true"
+
+
+async def take(sessions, request_id: str) -> ExecutionJob | None:
+    """Lease the job, so only one server works on it."""
+    now = time.time()
+    async with sessions() as db:
+        result = await db.execute(
+            update(ExecutionJob)
+            .where(ExecutionJob.request_id == request_id, ExecutionJob.lease_until <= now)
+            .values(lease_until=now + LEASE_SECONDS, attempts=ExecutionJob.attempts + 1))
+        await db.commit()
+        if result.rowcount != 1:
+            return None
+        return await db.get(ExecutionJob, request_id)
+
+
+async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
+                 event: str, actor: str, note: str | None = None, after: dict | None = None,
+                 expected: tuple = ("RESUMING",)):
+    """Save the outcome, its audit record and the clean-up together."""
+    async with audit.transaction(state.sessions) as db:
+        result = await db.execute(
+            update(HITLRequest)
+            .where(HITLRequest.id == row.id, HITLRequest.status.in_(expected))
+            .values(status=status,
+                    final_args=None if job.decision == "REJECT" else job.final_args,
+                    decided_by=job.reviewer, decision_reason=job.reason, decided_at=now_iso()))
+        if result.rowcount != 1:
+            return False
+        if status != "UNKNOWN":  # an unknown one keeps its job, so it can be retried
+            await db.execute(delete(ExecutionJob).where(ExecutionJob.request_id == row.id))
+        if status == "FAILED":  # nothing happened, so the order is free again
+            await db.execute(delete(OrderLock).where(OrderLock.request_id == row.id))
+        await audit.add(db, request_id=row.id, thread_id=row.thread_id, event_type=event,
+                        actor_id=actor, reason=note, after_state=after)
+        await db.commit()
+    await events.publish(state.broker, "REQUEST_UPDATED", row.id)
+    if status == "UNKNOWN":
+        notify.alert("OUTCOME_UNKNOWN", row)
+    return True
+
+
+async def run(state, request_id: str) -> dict | None:
+    """Resume the workflow for a job. Returns its output, or None if another server has it."""
+    job = await take(state.sessions, request_id)
+    if not job:
+        return None
+    async with state.sessions() as db:
+        row = await db.get(HITLRequest, request_id)
+    config = {"configurable": {"thread_id": row.thread_id}}
+    try:
+        with telemetry.span("workflow.resume", row.thread_id, request_id=row.id,
+                            checkpoint_id=row.checkpoint_id, action=job.decision,
+                            user=job.reviewer,
+                            waited_seconds=telemetry.seconds_since(row.created_at, now_iso())):
+            output = await state.graph.ainvoke(
+                Command(resume={"action": job.decision, "final_args": job.final_args,
+                                "reviewer_id": job.reviewer, "reason": job.reason,
+                                "decided_at": now_iso()}), config)
+    except Exception as exc:
+        known = isinstance(exc, actions.ActionError)
+        nothing_ran = isinstance(exc, actions.ActionRefused) or job.decision == "REJECT"
+        status = "FAILED" if nothing_ran else "UNKNOWN"
+        message = str(exc) if known else (
+            "The workflow stopped unexpectedly. Check whether the action ran.")
+        if not known:
+            log.exception("Execution of %s failed", row.id)
+        await settle(state, row, job, status, event=status, actor="SYSTEM", note=message)
+        raise Unconfirmed(message, status if known else "ERROR")
+    await settle(state, row, job, EVENTS[job.decision], event="RESUMED", actor=job.reviewer,
+                 after={"workflow_status": output["status"]})
+    return output
+
+
+async def recover_job(state, row: HITLRequest, job: ExecutionJob):
+    """For a job whose server stopped."""
+    if job.attempts == 0:  # never started, so nothing can have run
+        try:
+            await run(state, row.id)
+        except Unconfirmed:
+            pass  # already saved as FAILED or UNKNOWN
+        return
+    job = await take(state.sessions, row.id)
+    if not job:
+        return
+    snapshot = await state.graph.aget_state({"configurable": {"thread_id": row.thread_id}})
+    if not snapshot.next:  # the workflow finished; only our update was lost
+        await settle(state, row, job, EVENTS[job.decision], event="RECOVERED", actor="SYSTEM",
+                     note="Workflow had finished; status restored")
+    else:
+        await settle(state, row, job, "UNKNOWN", event="UNKNOWN", actor="SYSTEM",
+                     note="The server stopped while carrying this out. Check whether it ran.")
+
+
+class Resolution(BaseModel):
+    outcome: str = Field(pattern="^(DONE|NOT_DONE|RETRY)$")
+    reason: str = Field(min_length=1, max_length=500)
+    reference: str = Field(default="", max_length=128)
+
+
+@router.post("/{request_id}/resolve")
+async def resolve(request_id: str, body: Resolution, request: Request,
+                  admin: str = Depends(require("ADMIN"))):
+    """For an UNKNOWN request, after checking the payment or shipping service."""
+    state = request.app.state
+    async with state.sessions() as db:
+        row = await db.get(HITLRequest, request_id)
+        job = await db.get(ExecutionJob, request_id)
+    if not row:
+        raise HTTPException(404, "Request not found")
+    if row.status != "UNKNOWN":
+        raise HTTPException(409, "Only a request with an unknown outcome can be resolved")
+    reason = body.reason.strip()
+    if not reason:
+        raise HTTPException(422, "A reason is required")
+    if body.outcome == "DONE" and not body.reference.strip():
+        raise HTTPException(422, "Enter the transaction reference you found")
+
+    if body.outcome == "RETRY":
+        if not job:
+            raise HTTPException(409, "This one cannot be retried. Mark it done or not done.")
+        async with audit.transaction(state.sessions) as db:
+            result = await db.execute(
+                update(HITLRequest)
+                .where(HITLRequest.id == row.id, HITLRequest.status == "UNKNOWN")
+                .values(status="RESUMING"))
+            if result.rowcount != 1:
+                raise HTTPException(409, "Someone else is resolving this")
+            await db.execute(update(ExecutionJob).where(ExecutionJob.request_id == row.id)
+                             .values(lease_until=0, attempts=0))
+            await audit.add(db, request_id=row.id, thread_id=row.thread_id,
+                            event_type="RETRIED", actor_id=admin, reason=reason)
+            await db.commit()
+        try:
+            await run(state, row.id)  # the same Idempotency-Key as the first try
+        except Unconfirmed as exc:
+            raise HTTPException(502, str(exc))
+    else:
+        done = body.outcome == "DONE"
+        decision = job.decision if job else "APPROVE"
+        stand_in = job or ExecutionJob(decision=decision, final_args=row.final_args,
+                                       reviewer=row.decided_by, reason=row.decision_reason or "")
+        note = f"{reason} (reference {body.reference.strip()})" if done else reason
+        saved = await settle(state, row, stand_in, EVENTS[decision] if done else "FAILED",
+                             event="CONFIRMED_DONE" if done else "CONFIRMED_NOT_DONE",
+                             actor=admin, note=note, expected=("UNKNOWN",))
+        if not saved:
+            raise HTTPException(409, "Someone else is resolving this")
+    async with state.sessions() as db:
+        row = await db.get(HITLRequest, request_id)
+    return {"request_id": row.id, "status": row.status}

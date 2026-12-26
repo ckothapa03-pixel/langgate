@@ -74,6 +74,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # true: nobody can approve a request they created. Always on by default in production.
       REQUIRE_SECOND_PERSON: ${REQUIRE_SECOND_PERSON:-}
+      ALLOW_REPEAT_ACTIONS: ${ALLOW_REPEAT_ACTIONS:-}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       # Time limit for MEDIUM-risk requests (the demo refund), in seconds.
       SLA_MEDIUM_SECONDS: ${SLA_MEDIUM_SECONDS:-14400}

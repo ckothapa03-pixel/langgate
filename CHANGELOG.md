@@ -11,3 +11,10 @@
 - A reused Idempotency-Key is refused unless it repeats the same decision
 - A request cannot be reopened twice at the same moment
 - An unsure AI answer is refused instead of becoming a refund
+- Decision, audit record and execution job are saved together before anything runs
+- UNKNOWN status when nobody confirmed an action; admins mark it done, not done, or retry
+- One refund and one replacement per order (ALLOW_REPEAT_ACTIONS=true allows more)
+- Sign-ins end after 12 hours; 12 character passwords for every account in production
+- API docs and demo buttons are off in production; live updates stop for disabled users
+- CI tests races on a real PostgreSQL
+- Exact versions for direct Python dependencies

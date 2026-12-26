@@ -46,7 +46,7 @@ def test_a_failed_action_is_reported_and_never_shown_as_done(client, monkeypatch
     monkeypatch.setattr(actions, "execute", fail)
     r = decide(client, rid, "APPROVE")
     assert r.status_code == 502 and "did not confirm" in r.text
-    assert client.get(f"/api/v1/requests/{rid}", headers=ADMIN).json()["status"] == "FAILED"
+    assert client.get(f"/api/v1/requests/{rid}", headers=ADMIN).json()["status"] == "UNKNOWN"  # not proof that it failed
 
 
 def test_health_endpoints(client):  # noqa: F811
