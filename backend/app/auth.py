@@ -13,7 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 
-from . import audit
+from . import audit, ratelimit
 from .db import Account, RevokedSession
 
 # Random if unset: restarting the server then signs everyone out.
@@ -154,6 +154,8 @@ def session(response: Response, user: User, ver: int, sid: str | None = None) ->
 async def login(body: Login, request: Request, response: Response):
     key = (body.username, request.client.host if request.client else "")
     count_attempt(key)
+    shared_key = "login:" + ":".join(key)
+    await ratelimit.shared_limit(shared_key, MAX_ATTEMPTS, LOCKOUT_SECONDS)
     async with request.app.state.sessions() as db:
         row = await db.get(Account, body.username)
     # scrypt is deliberately slow, so keep it off the event loop.
@@ -162,6 +164,7 @@ async def login(body: Login, request: Request, response: Response):
         raise HTTPException(401, "Wrong username or password")
     with _attempts_lock:
         _attempts.pop(key, None)  # a correct password starts the count again
+    await ratelimit.forget(shared_key)
     return session(response, User(username=row.username, role=row.role), row.session_version)
 
 

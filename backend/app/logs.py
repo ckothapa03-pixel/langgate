@@ -28,7 +28,7 @@ _redact = RedactLogs()
 def setup():
     hook()  # a misspelt REDACT_HOOK stops the start, not the first complaint
     for name in ("uvicorn.access", "uvicorn.error", "langgate.sla", "langgate.notify",
-                 "langgate.actions", "langgate.recovery", "langgate.sso", "langgate.decisions"):
+                 "langgate.actions", "langgate.recovery", "langgate.sso", "langgate.decisions", "langgate.ratelimit"):
         logging.getLogger(name).addFilter(_redact)  # adding the same filter twice is ignored
     if os.getenv("LOG_FORMAT") != "json":
         return

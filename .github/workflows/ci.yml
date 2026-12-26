@@ -53,3 +53,31 @@ jobs:
           node-version: 24
       - run: npm audit --omit=dev --audit-level=high
         working-directory: frontend
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pip install -e ./sdk -r backend/requirements.txt playwright && playwright install --with-deps chromium
+      - run: npm ci
+        working-directory: frontend
+      - name: Start the app and run the browser tests
+        run: |
+          (cd backend && PYTHONPATH=../sdk uvicorn app.main:app --port 8000 > ../api.log 2>&1 &)
+          (cd frontend && NG_CLI_ANALYTICS=false npx ng serve --port 4200 > ../ui.log 2>&1 &)
+          timeout 120 sh -c 'until curl -sf localhost:4200 >/dev/null && curl -sf localhost:8000/ready >/dev/null; do sleep 2; done'
+          pytest e2e -c /dev/null --rootdir e2e
+      - if: failure()
+        run: cat api.log ui.log
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: helm lint deploy/helm/langgate && helm template lg deploy/helm/langgate --set ingress.enabled=true

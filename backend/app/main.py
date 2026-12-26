@@ -203,6 +203,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     async def start_from_complaint(body: ComplaintPayload, request: Request,
                                    user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
         ratelimit.check_ai_limit(user)
+        await ratelimit.shared_limit(f"ai:{user}", ratelimit.ai_limit(), ratelimit.WINDOW)
         thread_id = new_thread_id()
         # Personal details are removed before the model sees the text, and never stored.
         complaint = redact(body.complaint)

@@ -120,6 +120,15 @@ tried 3 times, then the request is marked FAILED for a person to check.
   (`package.module:function`) can add your own detector.
 - **CORS:** off. Set `CORS_ORIGINS` only if the web app is on a different address from the API.
 
+## More
+
+- [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [operations](docs/OPERATIONS.md)
+- [API description](docs/openapi.json), [demo script](docs/DEMO_SCRIPT.md), [changes](CHANGELOG.md)
+- Browser tests: `pytest e2e` with the app running.
+- Release: `git tag v1.0.0` then `git push origin v1.0.0` publishes images and the SDK package.
+- Speed: with 100,000 stored requests on PostgreSQL, the queue API's slowest p95 was under
+  100 ms on the development machine (`tools/speed_test.py`).
+
 ## Running it
 
 - **HTTPS:** add `-f deploy/docker-compose.https.yml` to the compose command.

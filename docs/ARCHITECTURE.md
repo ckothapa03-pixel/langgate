@@ -1,0 +1,22 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  UI[Angular console] -->|REST, JWT| API[FastAPI]
+  API -->|server-sent events| UI
+  API --> DB[(PostgreSQL: requests, audit, checkpoints)]
+  API <--> R[(Redis: live events, rate limits)]
+  API --> G[LangGraph]
+  G --> A[Payment or shipping service]
+  API --> N[Slack, Teams, email, webhooks]
+  API --> M[Language model]
+```
+
+## One approval, start to finish
+
+1. A graph node calls `hitl_gate()`, which calls LangGraph's `interrupt()`. The checkpoint is saved.
+2. The API stores a `PENDING` request, writes `CREATED` to the audit log and tells open screens.
+3. A reviewer approves, edits or rejects. The API checks role, schema and business rules.
+4. One database update moves `PENDING` to `RESUMING` if the version still matches.
+5. The decision is written to the audit log **before** the graph resumes.
+6. The node runs again, receives the decision and calls the action service with a per-case key.

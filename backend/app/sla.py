@@ -62,6 +62,21 @@ async def expire(state, row: HITLRequest):
     notify.alert("SLA_BREACHED", row)
 
 
+def due_soon(row: HITLRequest) -> bool:
+    # The last quarter of the limit, and never more than 15 minutes.
+    window = min(15 * 60, seconds_for(row.risk_level) / 4)
+    return 0 < (deadline(row) - datetime.now(timezone.utc)).total_seconds() <= window
+
+
+async def warn(state, rows: list):
+    """Tell open screens once about each request that is nearly out of time."""
+    warned = getattr(state, "warned", set())
+    soon = {row.id for row in rows if due_soon(row)}
+    for request_id in soon - warned:
+        await events.publish(state.broker, "SLA_WARNING", request_id)
+    state.warned = soon
+
+
 async def sweep(state):
     async with state.sessions() as db:
         rows = (await db.scalars(
@@ -72,3 +87,4 @@ async def sweep(state):
                 await expire(state, row)
             except Exception:
                 log.exception("Could not expire request %s", row.id)
+    await warn(state, rows)

@@ -16,3 +16,4 @@ opentelemetry-exporter-otlp-proto-http
 opentelemetry-instrumentation-fastapi
 alembic
 sqlglot
+fakeredis

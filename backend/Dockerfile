@@ -4,5 +4,7 @@ COPY sdk /sdk
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir /sdk -r requirements.txt
 COPY backend/app ./app
+RUN useradd --uid 10001 --no-create-home app
+USER 10001
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "3", "--forwarded-allow-ips", "*"]
