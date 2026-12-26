@@ -37,6 +37,7 @@ class HITLRequest(Base):
     decision_reason: Mapped[str | None] = mapped_column(Text, default=None)
     version: Mapped[int] = mapped_column(Integer, default=1)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, default=None)
+    policy_version: Mapped[int | None] = mapped_column(Integer, default=None)  # migration 0013
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
     decided_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0002
 
@@ -80,6 +81,43 @@ class Policy(Base):
 
     tool_name: Mapped[str] = mapped_column(String(64), primary_key=True)
     rules: Mapped[list] = mapped_column(JSON)
+
+
+class PolicyVersion(Base):
+    """Every set of rules that was ever in force (migration 0013)."""
+
+    __tablename__ = "policy_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tool_name: Mapped[str] = mapped_column(String(64), index=True)
+    rules: Mapped[list] = mapped_column(JSON)
+    changed_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+
+
+class SessionToken(Base):
+    """The one refresh token a sign-in may use next (migration 0013)."""
+
+    __tablename__ = "session_tokens"
+
+    sid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    current: Mapped[str] = mapped_column(String(32))
+    previous: Mapped[str] = mapped_column(String(32))
+    rotated_at: Mapped[float] = mapped_column(Float)
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
+class Notification(Base):
+    """An alert waiting to be sent (migration 0013). No URLs or secrets are stored."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    channel: Mapped[str] = mapped_column(String(16))  # webhook, teams or email
+    payload: Mapped[dict] = mapped_column(JSON)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_try: Mapped[float] = mapped_column(Float, default=0, index=True)
+    created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
 
 
 class Account(Base):

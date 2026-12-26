@@ -59,7 +59,7 @@ async def expire(state, row: HITLRequest):
             status=status, decided_by="SYSTEM", decision_reason=REASON, decided_at=now_iso()))
         await db.commit()
     await events.publish(state.broker, "REQUEST_UPDATED", row.id)
-    notify.alert("SLA_BREACHED", row)
+    await notify.alert(state.sessions, "SLA_BREACHED", row)
 
 
 def due_soon(row: HITLRequest) -> bool:

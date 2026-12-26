@@ -38,3 +38,12 @@ on its own. An admin checks the payment or shipping service, then chooses one of
 ## One action per order
 An order can have one approved refund and one approved replacement. For partial refunds,
 set `ALLOW_REPEAT_ACTIONS=true` and enforce the refundable balance in your payment service.
+
+## Alerts
+Alerts are stored in the database until delivered, with up to 8 tries over about 20
+minutes. A receiver can see the same alert twice, so treat `request_id` and `event` as its key.
+After the last try an error is logged.
+
+## Refund requests to your service
+`issue_refund` includes `refund_amount_minor`, the amount in paise as a whole number.
+Use it for the payment.

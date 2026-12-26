@@ -1,6 +1,6 @@
 // The page: pending queue on the left, review form on the right.
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
-import { forkJoin } from 'rxjs';
+import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
 import { ApiService, HitlRequest } from './api.service';
 import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
@@ -92,6 +92,10 @@ import { Users } from './users';
           <p>{{ filtered() ? 'No pending request matches.' : 'Nothing waiting. Create a demo refund.' }}</p>
         }
 
+        @if (morePending()) {
+          <button (click)="showMorePending()">Show more pending</button>
+        }
+
         @if (unknown().length) {
           <h2>Needs checking ({{ unknown().length }})</h2>
           @for (r of unknown(); track r.id) {
@@ -169,6 +173,8 @@ export class App {
   readonly morePending = signal(false);
   readonly moreDecided = signal(false);
   private decidedLimit = 8;
+  private pendingPages = 1; // pages of 200
+  private latest = 0; // so a slow, older answer never replaces a newer one
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
   readonly failed = signal(false); // true shows the message in red
@@ -257,8 +263,9 @@ export class App {
   refresh() {
     if (!this.auth.user()) return;
     // Fetched separately, so decided requests never push pending ones off the list.
+    const mine = ++this.latest;
     forkJoin({
-      open: this.api.list('open', 200, this.filters()),
+      open: this.openPages(),
       // Time limits only apply to pending requests, and decided ones stay newest first.
       done: this.api.list('decided', this.decidedLimit, {
         ...this.filters(),
@@ -268,18 +275,45 @@ export class App {
       unknown: this.api.unknown(),
     }).subscribe({
       next: ({ open, done, unknown }) => {
+        if (mine !== this.latest) return;
         this.unknown.set(unknown);
         // Listed once: an unknown request may also be among the recently decided.
         const rest = (done.body ?? []).filter((r) => r.status !== 'UNKNOWN');
-        this.all.set([...(open.body ?? []), ...rest, ...unknown]);
-        this.morePending.set(open.headers.has('X-Next-Cursor'));
+        this.all.set([...open.items, ...rest, ...unknown]);
+        this.morePending.set(open.more);
         this.moreDecided.set(done.headers.has('X-Next-Cursor') && this.decidedLimit < 200);
       },
       error: () => this.fail('Cannot reach the server. Is uvicorn running?'),
     });
   }
 
+  // Follows the server's cursor for as many pages as have been asked for.
+  private openPages() {
+    const filters = this.filters();
+    return this.api.list('open', 200, filters).pipe(
+      expand((response, index) => {
+        const next = response.headers.get('X-Next-Cursor');
+        return next && index + 1 < this.pendingPages
+          ? this.api.list('open', 200, filters, next)
+          : EMPTY;
+      }),
+      reduce(
+        (all, response) => ({
+          items: [...all.items, ...(response.body ?? [])],
+          more: response.headers.has('X-Next-Cursor'),
+        }),
+        { items: [] as HitlRequest[], more: false },
+      ),
+    );
+  }
+
+  showMorePending() {
+    this.pendingPages++;
+    this.refresh();
+  }
+
   applyFilters(filters: Record<string, string>) {
+    this.pendingPages = 1;
     this.filters.set(filters);
     this.selected.set(null);
     this.refresh();

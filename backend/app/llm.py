@@ -12,9 +12,9 @@ from typing import Literal
 
 import httpx
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from . import telemetry
+from . import guardrails, telemetry
 
 log = logging.getLogger(__name__)
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -45,6 +45,13 @@ class Proposal(BaseModel):
     part_name: Literal["battery", "charger", "keyboard", "screen"] | None = None
     quantity: int = Field(default=1, ge=1, le=5)
     reason: str = Field(max_length=300)
+
+    @field_validator("refund_amount")
+    @classmethod
+    def whole_paise(cls, value):
+        if value is not None and not guardrails.whole_paise(value):
+            raise ValueError("at most 2 decimal places")
+        return value
 
     @model_validator(mode="after")
     def has_what_the_action_needs(self):

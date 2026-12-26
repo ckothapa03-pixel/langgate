@@ -27,5 +27,5 @@ def test_delivery_is_signed_and_retried(monkeypatch):
 
 def test_medium_risk_sends_nothing(monkeypatch):
     monkeypatch.setenv("WEBHOOK_URL", "http://hook")
-    notify.alert("REQUEST_CREATED", SimpleNamespace(risk_level="MEDIUM"))
+    asyncio.run(notify.alert(None, "REQUEST_CREATED", SimpleNamespace(risk_level="MEDIUM")))
     assert not notify._tasks

@@ -1,7 +1,7 @@
 """Webhook and email alerts for HIGH and CRITICAL requests.
 
-Sent in the background: a slow or broken receiver never delays an approval.
-Alerts are not stored, so one can be lost if the server stops mid-send.
+Stored first, then sent in the background with retries, so a slow or broken receiver
+never delays an approval and a restart loses nothing.
 """
 import asyncio
 import hashlib
@@ -15,8 +15,12 @@ import time
 from email.message import EmailMessage
 
 import httpx
+from sqlalchemy import delete, select, update
+
+from .db import Notification
 
 ALERT_LEVELS = {"HIGH", "CRITICAL"}
+MAX_TRIES = 8  # spread over about 20 minutes
 log = logging.getLogger("langgate.notify")
 _tasks: set[asyncio.Task] = set()
 
@@ -78,17 +82,64 @@ def _background(coroutine):
     task.add_done_callback(_tasks.discard)
 
 
-def alert(event: str, row):
-    if row.risk_level not in ALERT_LEVELS:
-        return
-    text = f"LangGate {event} [{row.risk_level}]: {row.summary}"
-    url = os.getenv("WEBHOOK_URL")
-    if url:
-        payload = {"event": event, "request_id": row.id, "risk_level": row.risk_level,
-                   "text": text}  # "text" suits Slack
-        _background(deliver(url, os.getenv("WEBHOOK_SECRET", ""), payload))
-    teams = os.getenv("TEAMS_WEBHOOK_URL")
-    if teams:
-        _background(deliver(teams, "", teams_card(text)))
+def configured() -> list[str]:
+    channels = []
+    if os.getenv("WEBHOOK_URL"):
+        channels.append("webhook")
+    if os.getenv("TEAMS_WEBHOOK_URL"):
+        channels.append("teams")
     if os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO"):
-        _background(asyncio.to_thread(send_email, text))
+        channels.append("email")
+    return channels
+
+
+async def alert(sessions, event: str, row):
+    """Store the alert, then send it in the background. It survives a restart."""
+    channels = configured()
+    if row.risk_level not in ALERT_LEVELS or not channels:
+        return
+    payload = {"event": event, "request_id": row.id, "risk_level": row.risk_level,
+               "text": f"LangGate {event} [{row.risk_level}]: {row.summary}"}  # "text" suits Slack
+    try:
+        async with sessions() as db:
+            db.add_all(Notification(channel=c, payload=payload) for c in channels)
+            await db.commit()
+    except Exception:  # an alert must never break an approval
+        log.exception("Could not store an alert")
+        return
+    _background(send_due(sessions))
+
+
+async def send_one(channel: str, payload: dict) -> bool:
+    if channel == "webhook":
+        url = os.getenv("WEBHOOK_URL")
+        return bool(url) and await deliver(url, os.getenv("WEBHOOK_SECRET", ""), payload, attempts=1)
+    if channel == "teams":
+        url = os.getenv("TEAMS_WEBHOOK_URL")
+        return bool(url) and await deliver(url, "", teams_card(payload["text"]), attempts=1)
+    return await asyncio.to_thread(send_email, payload["text"])
+
+
+async def send_due(sessions):
+    """Send what is waiting. A receiver may see an alert twice, never zero times by crash."""
+    async with sessions() as db:
+        rows = (await db.scalars(select(Notification).where(
+            Notification.next_try <= time.time(), Notification.attempts < MAX_TRIES)
+            .order_by(Notification.id).limit(50))).all()
+    for row in rows:
+        async with sessions() as db:
+            # Claim it, so several API copies do not all send it.
+            claimed = await db.execute(
+                update(Notification)
+                .where(Notification.id == row.id, Notification.attempts == row.attempts)
+                .values(attempts=row.attempts + 1,
+                        next_try=time.time() + min(3600, 10 * 2 ** row.attempts)))
+            await db.commit()
+        if claimed.rowcount != 1:
+            continue
+        if await send_one(row.channel, row.payload):
+            async with sessions() as db:
+                await db.execute(delete(Notification).where(Notification.id == row.id))
+                await db.commit()
+        elif row.attempts + 1 >= MAX_TRIES:
+            log.error("Gave up on a %s alert for request %s", row.channel, row.payload["request_id"])

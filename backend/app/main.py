@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request, Res
 from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -34,6 +34,13 @@ from .runtime.refund_agent import build_refund_graph
 class RunPayload(BaseModel):
     order_id: str = Field(min_length=1)
     proposed_amount: float = Field(gt=0, le=50000)
+
+    @field_validator("proposed_amount")
+    @classmethod
+    def whole_paise(cls, value):
+        if value is not None and not guardrails.whole_paise(value):
+            raise ValueError("at most 2 decimal places")
+        return value
 
 
 class ReplacementPayload(BaseModel):
@@ -183,7 +190,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                            event_type="CREATED", actor_id=user,
                            after_state=row.proposed_args)
         await events.publish(request.app.state.broker, "REQUEST_CREATED", row.id)
-        notify.alert("REQUEST_CREATED", row)
+        await notify.alert(sessions, "REQUEST_CREATED", row)
         return {"thread_id": thread_id, "request_id": row.id, "status": row.status}
 
     @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
@@ -356,7 +363,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             if own:
                 raise HTTPException(403, "You created this request, so someone else must approve it")
         if body.action != "REJECT":  # limits apply to plain approvals too
-            current = await policies.load(sessions)
+            current, versions = await policies.load_versioned(sessions)
             errors = guardrails.check(current, row.tool_name,
                                       row.args_json_schema, row.editable_fields,
                                       row.proposed_args, final)
@@ -368,6 +375,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 raise HTTPException(403, message)
 
         event = execution.EVENTS[body.action]
+        # Which rules this decision was checked against. A rejection is not checked.
+        rules_version = None if body.action == "REJECT" else versions.get(row.tool_name)
         # The status change, the job, the order lock and the audit record are saved together,
         # before anything can run.
         async with audit.transaction(sessions) as db:
@@ -378,7 +387,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                            HITLRequest.version == body.version,
                            ~claims.held_by_someone_else(request_id, user))
                     .values(status="RESUMING", version=HITLRequest.version + 1,
-                            idempotency_key=idempotency_key))
+                            idempotency_key=idempotency_key, policy_version=rules_version))
             except IntegrityError:  # the key is unique across all requests
                 raise HTTPException(409, "This Idempotency-Key was used for a different request")
             if result.rowcount != 1:

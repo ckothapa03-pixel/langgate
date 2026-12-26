@@ -38,6 +38,9 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     db.execute("ALTER TABLE audit_logs DROP COLUMN ip_address")
     db.execute("DROP TABLE execution_jobs")
     db.execute("DROP TABLE order_locks")
+    for table in ("policy_versions", "session_tokens", "notifications"):
+        db.execute(f"DROP TABLE {table}")
+    db.execute("ALTER TABLE hitl_requests DROP COLUMN policy_version")
     db.execute("DROP TABLE alembic_version")
     db.commit()
     db.close()

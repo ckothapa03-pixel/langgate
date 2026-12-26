@@ -589,6 +589,51 @@
     ]
    }
   },
+  "/api/v1/policies/{tool_name}/history": {
+   "get": {
+    "tags": [
+     "Policies"
+    ],
+    "summary": "Policy History",
+    "operationId": "policy_history_api_v1_policies__tool_name__history_get",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "tool_name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Tool Name"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/policies": {
    "get": {
     "tags": [

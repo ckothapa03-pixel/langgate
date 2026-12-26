@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from typing import Literal, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -87,7 +88,10 @@ def approval_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
 
     final = RefundArgs.model_validate(decision.final_args or args.model_dump())
     with tracer.start_as_current_span("tool.issue_refund"):
-        reference = actions.execute("issue_refund", final.model_dump(mode="json"),
+        # Paise as a whole number too, so the payment service never has to round.
+        payload = {**final.model_dump(mode="json"),
+                   "refund_amount_minor": int(Decimal(str(final.refund_amount)) * 100)}
+        reference = actions.execute("issue_refund", payload,
                                     action_key(config, "issue_refund"))
         return {
             "status": "COMPLETED",

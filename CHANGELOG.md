@@ -18,3 +18,8 @@
 - API docs and demo buttons are off in production; live updates stop for disabled users
 - CI tests races on a real PostgreSQL
 - Exact versions for direct Python dependencies
+- Money limited to 2 decimals, compared exactly, and also sent to the service in paise
+- Refresh tokens change on every use; reuse of an old one ends the sign-in
+- Policy history, with the version recorded on each decision
+- Alerts are stored and retried, so a restart does not lose them
+- Queue loads more than 200 pending requests

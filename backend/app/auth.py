@@ -11,16 +11,18 @@ import jwt
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 
 from . import audit, ratelimit
-from .db import Account, RevokedSession
+from .db import Account, RevokedSession, SessionToken
 
 # Random if unset: restarting the server then signs everyone out.
 SECRET = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(48)
 ACCESS_SECONDS = 15 * 60
 REFRESH_SECONDS = 8 * 60 * 60
 MAX_SESSION_SECONDS = 12 * 60 * 60  # then sign in again, however active
+REUSE_GRACE_SECONDS = 30
 COOKIE = "langgate_refresh"
 MAX_ATTEMPTS = 5
 # Per username from all addresses together, because an address can be faked.
@@ -89,11 +91,12 @@ class Login(BaseModel):
 
 
 def make_token(username: str, kind: str, seconds: int, sid: str | None = None,
-               ver: int = 1, started: int | None = None) -> str:
+               ver: int = 1, started: int | None = None, jti: str | None = None) -> str:
     # "sid" is shared by every token from one sign-in, so signing out can end them all.
     now = int(time.time())
     return jwt.encode({"sub": username, "typ": kind, "sid": sid or secrets.token_hex(16), "ver": ver,
-                       "exp": now + seconds, "start": started or now}, SECRET, algorithm="HS256")
+                       "exp": now + seconds, "start": started or now,
+                       "jti": jti or secrets.token_hex(16)}, SECRET, algorithm="HS256")
 
 
 def decode(token: str, kind: str) -> dict:
@@ -145,14 +148,14 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 
 def session(response: Response, user: User, ver: int, sid: str | None = None,
-            started: int | None = None) -> dict:
+            started: int | None = None, jti: str | None = None) -> dict:
     sid = sid or secrets.token_hex(16)
     started = started or int(time.time())
     lifetime = min(REFRESH_SECONDS, started + MAX_SESSION_SECONDS - int(time.time()))
     if lifetime <= 0:
         raise HTTPException(401, "Your sign-in is too old. Sign in again.")
     response.set_cookie(
-        COOKIE, make_token(user.username, "refresh", lifetime, sid, ver, started),
+        COOKIE, make_token(user.username, "refresh", lifetime, sid, ver, started, jti),
         max_age=lifetime, httponly=True, samesite="strict", path="/api/v1/auth",
         secure=os.getenv("COOKIE_SECURE") == "true")
     return {"access_token": make_token(user.username, "access", ACCESS_SECONDS, sid, ver),
@@ -183,6 +186,41 @@ async def login(body: Login, request: Request, response: Response):
     return session(response, User(username=row.username, role=row.role), row.session_version)
 
 
+async def rotate(sessions, username: str, sid: str, used: str) -> str:
+    """Return the next token's ID. A refresh token that comes back later was copied."""
+    now, new = time.time(), secrets.token_hex(16)
+    async with sessions() as db:
+        row = await db.get(SessionToken, sid)
+        if row is None:
+            await db.execute(delete(SessionToken).where(SessionToken.expires_at < now))
+            db.add(SessionToken(sid=sid, current=new, previous=used, rotated_at=now,
+                                expires_at=now + MAX_SESSION_SECONDS))
+            try:
+                await db.commit()
+                return new
+            except IntegrityError:  # another tab got there first
+                await db.rollback()
+                row = await db.get(SessionToken, sid)
+        if row.current == used:
+            result = await db.execute(
+                update(SessionToken)
+                .where(SessionToken.sid == sid, SessionToken.current == used)
+                .values(current=new, previous=used, rotated_at=now))
+            await db.commit()
+            if result.rowcount == 1:
+                return new
+        await db.refresh(row)
+        # Two tabs refreshing together both hold the previous token for a moment.
+        if row.previous == used and now - row.rotated_at <= REUSE_GRACE_SECONDS:
+            return row.current
+        await db.merge(RevokedSession(sid=sid, expires_at=now + MAX_SESSION_SECONDS))
+        await db.commit()
+    await audit.append(sessions, request_id=username, thread_id="users",
+                       event_type="SESSION_REUSED", actor_id="SYSTEM",
+                       reason="An old sign-in token was used again, so the sign-in was ended")
+    raise HTTPException(401, "This sign-in was ended for your safety. Sign in again.")
+
+
 @router.post("/refresh")
 async def refresh(request: Request, response: Response,
                   langgate_refresh: str | None = Cookie(None)):
@@ -191,8 +229,9 @@ async def refresh(request: Request, response: Response,
     user, sid = await read_token(request, langgate_refresh, "refresh")
     async with request.app.state.sessions() as db:
         row = await db.get(Account, user.username)
-    started = decode(langgate_refresh, "refresh").get("start")
-    return session(response, user, row.session_version, sid, started)
+    claims = decode(langgate_refresh, "refresh")
+    jti = await rotate(request.app.state.sessions, user.username, sid, claims.get("jti", ""))
+    return session(response, user, row.session_version, sid, claims.get("start"), jti)
 
 
 @router.post("/logout", status_code=204)

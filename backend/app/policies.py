@@ -6,11 +6,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import audit, guardrails
 from .auth import require
-from .db import Policy
+from .db import Policy, PolicyVersion
 
 # The number fields that rules may apply to, for each tool.
 FIELDS = {"issue_refund": ["refund_amount"], "send_replacement": ["quantity"]}
@@ -31,16 +31,38 @@ async def seed(sessions):
     """Copy the starting rules from the file for any tool that has none yet."""
     defaults = guardrails.load_policies()
     async with sessions() as db:
-        existing = set(await db.scalars(select(Policy.tool_name)))
-        db.add_all(Policy(tool_name=tool, rules=rules)
-                   for tool, rules in defaults.items() if tool not in existing)
+        current = {p.tool_name: p.rules for p in await db.scalars(select(Policy))}
+        for tool, rules in defaults.items():
+            if tool not in current:
+                db.add(Policy(tool_name=tool, rules=rules))
+                current[tool] = rules
+        versioned = set(await db.scalars(select(PolicyVersion.tool_name)))
+        db.add_all(PolicyVersion(tool_name=tool, rules=rules, changed_by="SYSTEM")
+                   for tool, rules in current.items() if tool not in versioned)
         await db.commit()
+
+
+async def load_versioned(sessions) -> tuple[dict, dict]:
+    """The rules in force and their version numbers, read from the same rows."""
+    latest = select(func.max(PolicyVersion.id)).group_by(PolicyVersion.tool_name)
+    async with sessions() as db:
+        rows = (await db.scalars(select(PolicyVersion).where(PolicyVersion.id.in_(latest)))).all()
+    return {r.tool_name: r.rules for r in rows}, {r.tool_name: r.id for r in rows}
 
 
 async def load(sessions) -> dict:
     # Read on every decision, so a change applies at once on every API instance.
-    async with sessions() as db:
-        return {p.tool_name: p.rules for p in await db.scalars(select(Policy))}
+    return (await load_versioned(sessions))[0]
+
+
+@router.get("/{tool_name}/history")
+async def policy_history(tool_name: str, request: Request,
+                         admin: str = Depends(require("ADMIN", "AUDITOR"))):
+    async with request.app.state.sessions() as db:
+        rows = await db.scalars(select(PolicyVersion).where(PolicyVersion.tool_name == tool_name)
+                                .order_by(PolicyVersion.id.desc()).limit(50))
+        return [{"version": r.id, "rules": r.rules, "changed_by": r.changed_by,
+                 "created_at": r.created_at} for r in rows]
 
 
 @router.get("")
@@ -66,6 +88,7 @@ async def update_policy(tool_name: str, body: Rules, request: Request,
             row.rules = rules
         else:
             db.add(Policy(tool_name=tool_name, rules=rules))
+        db.add(PolicyVersion(tool_name=tool_name, rules=rules, changed_by=admin))
         await db.commit()
     await audit.append(sessions, request_id=tool_name, thread_id="policies",
                        event_type="POLICY_UPDATED", actor_id=admin,

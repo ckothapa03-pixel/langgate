@@ -70,7 +70,7 @@ async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
         await db.commit()
     await events.publish(state.broker, "REQUEST_UPDATED", row.id)
     if status == "UNKNOWN":
-        notify.alert("OUTCOME_UNKNOWN", row)
+        await notify.alert(state.sessions, "OUTCOME_UNKNOWN", row)
     return True
 
 

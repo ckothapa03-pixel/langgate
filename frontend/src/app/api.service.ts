@@ -95,6 +95,13 @@ export interface Policy {
   rules: PolicyRule[];
 }
 
+export interface PolicyVersion {
+  version: number;
+  rules: PolicyRule[];
+  changed_by: string;
+  created_at: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
@@ -136,8 +143,13 @@ export class ApiService {
     return this.http.patch(`/api/v1/users/${encodeURIComponent(username)}`, changes);
   }
 
-  list(state: 'open' | 'decided', limit: number, filters: Record<string, string>) {
+  policyHistory(tool: string) {
+    return this.http.get<PolicyVersion[]>(`/api/v1/policies/${encodeURIComponent(tool)}/history`);
+  }
+
+  list(state: 'open' | 'decided', limit: number, filters: Record<string, string>, before = '') {
     const params: Record<string, string | number> = { state, limit };
+    if (before) params['before'] = before;
     for (const [key, value] of Object.entries(filters)) {
       if (value) params[key] = value;
     }

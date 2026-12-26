@@ -6,7 +6,7 @@ reopening cannot repeat an action. The new request needs approval again.
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
@@ -23,6 +23,13 @@ class Rewind(BaseModel):
     checkpoint_id: str
     reason: str = Field(min_length=1)
     proposed_amount: float | None = Field(default=None, gt=0, le=50000)
+
+    @field_validator("proposed_amount")
+    @classmethod
+    def whole_paise(cls, value):
+        if value is not None and not guardrails.whole_paise(value):
+            raise ValueError("at most 2 decimal places")
+        return value
 
 
 async def latest_request(state, thread_id: str) -> HITLRequest:
@@ -111,5 +118,5 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
                        before_state={"checkpoint_id": body.checkpoint_id, "request_id": old.id},
                        after_state=row.proposed_args, reason=body.reason)
     await events.publish(state.broker, "REQUEST_CREATED", row.id)
-    notify.alert("REQUEST_CREATED", row)
+    await notify.alert(state.sessions, "REQUEST_CREATED", row)
     return {"request_id": row.id, "status": row.status}

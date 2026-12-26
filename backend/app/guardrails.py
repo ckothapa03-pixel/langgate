@@ -5,6 +5,7 @@ Rules are plain data checked by the functions below; nothing is ever eval()'d.
 import json
 import os
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import sqlglot
@@ -44,11 +45,23 @@ def lookup(values: dict, path: str):
     return values
 
 
+MONEY_FIELDS = ("refund_amount",)
+
+
+def exact(value) -> Decimal:
+    """Money as written, without binary floating point rounding."""
+    return Decimal(str(value))
+
+
+def whole_paise(value) -> bool:
+    return exact(value) * 100 == int(exact(value) * 100)
+
+
 # name -> (passes(new, proposed, limit), message)
 RULES = {
     "max": (lambda new, old, limit: new <= limit,
             "cannot be more than {limit}"),
-    "max_increase_percent": (lambda new, old, limit: new <= old * (1 + limit / 100),
+    "max_increase_percent": (lambda new, old, limit: exact(new) <= exact(old) * (1 + exact(limit) / 100),
                              "cannot exceed the agent's proposal by more than {limit}%"),
     "allowed": (lambda new, old, limit: new in limit,
                 "must be one of {limit}"),
@@ -82,6 +95,10 @@ def check(policies: dict, tool_name: str, schema: dict, editable: list,
     for key in proposed.keys() | final.keys():
         if key not in editable and proposed.get(key) != final.get(key):
             errors.append({"field": key, "error": "field is read-only"})
+
+    errors += [{"field": key, "error": "cannot have more than 2 decimal places"}
+               for key in MONEY_FIELDS
+               if isinstance(final.get(key), (int, float)) and not whole_paise(final[key])]
 
     if errors:  # business rules assume well-typed values
         return errors
