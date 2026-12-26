@@ -22,22 +22,24 @@ ACCESS_SECONDS = 15 * 60
 REFRESH_SECONDS = 8 * 60 * 60
 COOKIE = "langgate_refresh"
 MAX_ATTEMPTS = 5
+# Per username from all addresses together, because an address can be faked.
+MAX_ACCOUNT_ATTEMPTS = 20
 LOCKOUT_SECONDS = 5 * 60
 
-# Recent sign-in attempts per (username, address). Held in memory, so it is per API
+# Recent sign-in attempts per (username, address) and per (username,). Held in memory, so it is per API
 # process and clears on restart. Several instances would need this in Redis.
-_attempts: dict[tuple[str, str], list[float]] = {}
+_attempts: dict[tuple[str, ...], list[float]] = {}
 _attempts_lock = threading.Lock()
 
 
-def count_attempt(key: tuple[str, str]):
+def count_attempt(key: tuple[str, ...], limit: int | None = None):
     """Count before checking the password, so parallel guesses cannot slip past."""
     now = time.monotonic()
     with _attempts_lock:
         for old in [k for k, times in _attempts.items() if now - times[-1] >= LOCKOUT_SECONDS]:
             del _attempts[old]
         times = [t for t in _attempts.get(key, []) if now - t < LOCKOUT_SECONDS]
-        if len(times) >= MAX_ATTEMPTS:
+        if len(times) >= (limit or MAX_ATTEMPTS):
             wait = int(LOCKOUT_SECONDS - (now - times[0])) + 1
             raise HTTPException(429, "Too many attempts. Try again later.",
                                 headers={"Retry-After": str(wait)})
@@ -156,6 +158,10 @@ async def login(body: Login, request: Request, response: Response):
     count_attempt(key)
     shared_key = "login:" + ":".join(key)
     await ratelimit.shared_limit(shared_key, MAX_ATTEMPTS, LOCKOUT_SECONDS)
+    # Counted second, so one blocked address cannot use up the account's allowance.
+    account_key, shared_account_key = (body.username,), "login-user:" + body.username
+    count_attempt(account_key, MAX_ACCOUNT_ATTEMPTS)
+    await ratelimit.shared_limit(shared_account_key, MAX_ACCOUNT_ATTEMPTS, LOCKOUT_SECONDS)
     async with request.app.state.sessions() as db:
         row = await db.get(Account, body.username)
     # scrypt is deliberately slow, so keep it off the event loop.
@@ -164,7 +170,9 @@ async def login(body: Login, request: Request, response: Response):
         raise HTTPException(401, "Wrong username or password")
     with _attempts_lock:
         _attempts.pop(key, None)  # a correct password starts the count again
+        _attempts.pop(account_key, None)
     await ratelimit.forget(shared_key)
+    await ratelimit.forget(shared_account_key)
     return session(response, User(username=row.username, role=row.role), row.session_version)
 
 

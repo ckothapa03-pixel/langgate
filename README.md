@@ -45,7 +45,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - Hash-chained, tamper-evident audit log with verification and CSV export
 - OpenTelemetry traces in Jaeger, and Prometheus metrics at `/metrics`
 - Alembic database migrations, applied automatically at startup
-- Sign-in limit: 5 attempts per user and address, then a 5-minute wait
+- Sign-in limit: 5 attempts per user and address, and 20 per user from all addresses, then a 5-minute wait
 - GitHub Actions runs the tests and the frontend build on every push
 - Signing out ends the session on the server, including copied tokens
 - Admin screen to add users, change roles, reset passwords and disable accounts
