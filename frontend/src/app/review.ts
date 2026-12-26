@@ -10,15 +10,21 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
   selector: 'app-review',
   imports: [ReactiveFormsModule],
   template: `
-    <h2>{{ request().summary }}</h2>
+    <h2 class="title">{{ request().summary }}</h2>
+    <p class="meta">
+      <span class="pill" [class]="'pill ' + request().risk_level">{{ request().risk_level }} risk</span>
+      @if (request().assigned_role; as role) {
+        <span class="pill">Needs {{ role.replace('_', ' ').toLowerCase() }}</span>
+      }
+    </p>
 
     @if (request().context_snapshot.complaint; as complaint) {
       <blockquote>{{ complaint }}</blockquote>
-      <p><b>AI reading:</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>
+      <p class="why"><b>Why the assistant proposed this.</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>
     }
 
-    <label>
-      <span>Raw JSON</span>
+    <label class="rawswitch">
+      <span>Edit as JSON</span>
       <input #raw type="checkbox" (change)="toggleRaw(raw.checked)" />
     </label>
 
@@ -32,10 +38,10 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
       ></textarea>
     }
 
-    <form [formGroup]="form" [hidden]="rawText() !== null">
+    <form class="fields" [formGroup]="form" [hidden]="rawText() !== null">
       @for (field of fields; track field.key) {
         <label>
-          <span>{{ field.label }}</span>
+          <span>{{ field.label }}@if (form.controls[field.key].disabled) { <i class="lock">locked</i> }</span>
           @switch (field.kind) {
             @case ('select') {
               <select [formControlName]="field.key">
@@ -226,7 +232,7 @@ export class Review implements OnInit {
         this.error.set(
           Array.isArray(detail)
             ? detail.map((d) => `${d.field ?? ''} ${d.error ?? d.msg}`).join('; ')
-            : (detail ?? 'Cannot reach the server. Is uvicorn running?'),
+            : (detail ?? 'Cannot reach the server. Check your connection and try again.'),
         );
         this.busy.set(false);
       },

@@ -28,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
         if key in done:
             print("DUPLICATE ignored:", done[key], flush=True)
         else:
-            done[key] = "DEMO-" + hashlib.sha256(key.encode()).hexdigest()[:8].upper()
+            done[key] = "TEST-" + hashlib.sha256(key.encode()).hexdigest()[:8].upper()
             print("DONE:", self.path.lstrip("/"), json.loads(body), done[key], flush=True)
         reply = json.dumps({"reference": done[key]}).encode()
         self.send_response(200)

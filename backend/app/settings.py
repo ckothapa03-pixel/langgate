@@ -58,9 +58,9 @@ def check_environment():
 
 
 async def prepare_accounts(sessions):
-    """Development gets demo users. Production gets one admin and no public passwords."""
+    """Development gets starter users. Production gets one admin and no public passwords."""
     if not production():
-        await auth.seed_demo_users(sessions)
+        await auth.seed_starter_users(sessions)
         return
     async with sessions() as db:
         rows = (await db.scalars(select(Account))).all()
@@ -73,5 +73,5 @@ async def prepare_accounts(sessions):
             return
     weak = [row.username for row in rows if row.active
             and await asyncio.to_thread(auth.password_matches, PUBLIC_PASSWORD, row)]
-    _stop([f"These accounts still use the public demo password: {', '.join(sorted(weak))}."]
+    _stop([f"These accounts still use the public starter password: {', '.join(sorted(weak))}."]
           if weak else [])

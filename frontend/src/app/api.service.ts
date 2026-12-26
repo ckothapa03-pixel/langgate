@@ -106,10 +106,6 @@ export interface PolicyVersion {
 export class ApiService {
   private http = inject(HttpClient);
 
-  config() {
-    return this.http.get<{ demo: boolean }>('/api/v1/config');
-  }
-
   unknown() {
     const params = { status: 'UNKNOWN', limit: 200 };
     return this.http.get<HitlRequest[]>('/api/v1/requests', { params });
@@ -192,17 +188,17 @@ export class ApiService {
     return this.http.post(`/api/v1/requests/${id}/release`, {});
   }
 
-  startVisit(orderId: string, date: string) {
-    return this.http.post('/api/v1/workflows/service_visit_v1/runs', {
-      order_id: orderId,
-      visit_date: date,
-      contact_name: 'Demo Customer',
-      contact_email: 'customer@example.com',
-      parts: ['battery'],
-    });
+  startVisit(visit: {
+    order_id: string;
+    visit_date: string;
+    contact_name: string;
+    contact_email: string;
+    parts: string[];
+  }) {
+    return this.http.post('/api/v1/workflows/service_visit_v1/runs', visit);
   }
 
-  startDemo(orderId: string, amount: number) {
+  startRefund(orderId: string, amount: number) {
     return this.http.post('/api/v1/workflows/warranty_refund_v1/runs', {
       order_id: orderId,
       proposed_amount: amount,

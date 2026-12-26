@@ -4,12 +4,13 @@
     pytest e2e
 """
 import os
+import time
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
 URL = os.getenv("LANGGATE_URL", "http://localhost:4200")
-PASSWORD = os.getenv("DEMO_PASSWORD", "langgate-dev")
+PASSWORD = os.getenv("STARTER_PASSWORD", "langgate-dev")
 
 
 @pytest.fixture(scope="module")
@@ -30,10 +31,19 @@ def signed_in(browser, username):
     return page
 
 
+def create_refund(page, order):
+    page.click("button:text-is('New request')")
+    # Unique per run, because an order can only be refunded once.
+    page.fill("input[name=order]", f"{order}-{int(time.time())}")
+    page.fill("input[name=amount]", "400")
+    page.click("button:text-is('Send for approval')")
+    expect(page.locator("p.message")).to_contain_text("Request created")
+
+
 def test_edit_approve_and_find_it_in_the_audit_log(browser):
     reviewer = signed_in(browser, "approver")
     operator = signed_in(browser, "operator")
-    operator.click("button:text-is('+ New demo refund')")
+    create_refund(operator, "E2E-1001")
 
     # Arrives on the reviewer's screen by itself, without a reload.
     waiting = reviewer.locator("button.item", has_text="Issue INR 400.00").first
@@ -53,6 +63,6 @@ def test_edit_approve_and_find_it_in_the_audit_log(browser):
 
 def test_an_operator_cannot_approve(browser):
     page = signed_in(browser, "operator")
-    page.click("button:text-is('+ New demo refund')")
+    create_refund(page, "E2E-1002")
     page.locator("button.item", has_text="MEDIUM").first.click()  # a pending one
     expect(page.get_by_text("Your role can view requests")).to_be_visible()

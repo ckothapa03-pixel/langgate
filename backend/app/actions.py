@@ -27,7 +27,7 @@ class ActionRefused(ActionError):
 
 def execute(tool_name: str, args: dict, key: str,
             transport: httpx.BaseTransport | None = None) -> str:
-    """Return the service's reference. With no ACTION_URL nothing is called (demo)."""
+    """Return the service's reference. With no ACTION_URL nothing is called (development)."""
     url = os.getenv("ACTION_URL")
     if not url:
         return ""

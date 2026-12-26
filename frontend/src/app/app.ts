@@ -1,4 +1,4 @@
-// The page: pending queue on the left, review form on the right.
+// The page: side menu, the queue, and the request being reviewed.
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
 import { ApiService, HitlRequest } from './api.service';
@@ -8,6 +8,7 @@ import { EventsService } from './events.service';
 import { GraphView } from './graph-view';
 import { History } from './history';
 import { Login } from './login';
+import { NewRequest } from './new-request';
 import { Password } from './password';
 import { QueueFilters } from './queue-filters';
 import { Policies } from './policies';
@@ -17,139 +18,147 @@ import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve],
+  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest],
   template: `
     @if (auth.user(); as user) {
-    <header>
-      <h1>LangGate</h1>
-      <div>
-        <span>{{ user.username }} ({{ user.role }})</span>
-        @if (auth.canStart() && demo()) {
-          <button (click)="newDemo(400)">+ New demo refund</button>
-          <button (click)="newDemo(900)">+ High-risk refund</button>
-          <button (click)="newReplacement()">+ Replacement part</button>
-          <button (click)="newVisit()">+ Service visit</button>
-        }
+    <div class="shell">
+      <nav class="rail" aria-label="Main">
+        <div class="brand"><span class="mark" aria-hidden="true"></span>LangGate</div>
+        <button [class.on]="view() === 'queue'" (click)="view.set('queue')">Queue</button>
         @if (auth.canAudit()) {
-          <button (click)="toggle('audit')">
-            {{ view() === 'audit' ? 'Back to queue' : 'Audit log' }}
-          </button>
+          <button [class.on]="view() === 'audit'" (click)="view.set('audit')">Audit log</button>
         }
         @if (user.role === 'ADMIN') {
-          <button (click)="toggle('users')">
-            {{ view() === 'users' ? 'Back to queue' : 'Users' }}
-          </button>
-          <button (click)="toggle('policies')">
-            {{ view() === 'policies' ? 'Back to queue' : 'Policies' }}
-          </button>
+          <button [class.on]="view() === 'users'" (click)="view.set('users')">Users</button>
+          <button [class.on]="view() === 'policies'" (click)="view.set('policies')">Policies</button>
         }
-        <button (click)="toggle('password')">
-          {{ view() === 'password' ? 'Back to queue' : 'Change password' }}
-        </button>
-        <button (click)="signOut()">Sign out</button>
-      </div>
-    </header>
+        <div class="who">
+          <b>{{ user.username }}</b>
+          <small>{{ roleName(user.role) }}</small>
+          <button (click)="view.set('password')">Change password</button>
+          <button (click)="signOut()">Sign out</button>
+        </div>
+      </nav>
 
-    @if (message()) {
-      <p [class]="failed() ? 'alert' : 'message'">{{ message() }}</p>
-    }
-
-    @if (view() === 'audit' && auth.canAudit()) {
-      <app-audit-log />
-    } @else if (view() === 'password') {
-      <app-password />
-    } @else if (view() === 'users' && user.role === 'ADMIN') {
-      <app-users />
-    } @else if (view() === 'policies' && user.role === 'ADMIN') {
-      <app-policies />
-    } @else {
-    <main>
-      <section>
-        @if (auth.canStart()) {
-          <h2>New complaint</h2>
-          <textarea
-            #complaint
-            rows="3"
-            placeholder="Order CSO-12345: my laptop battery failed, please refund Rs 800."
-          ></textarea>
-          <button [disabled]="reading()" (click)="readComplaint(complaint)">
-            {{ reading() ? 'Reading...' : 'Ask AI to propose an action' }}
-          </button>
-        }
-        <h2>Pending ({{ pending().length }}{{ morePending() ? '+' : '' }})</h2>
-        <app-queue-filters (changed)="applyFilters($event)" />
-        @for (r of pending(); track r.id) {
-          <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
-            <b [class]="r.risk_level">{{ r.risk_level }}</b> {{ r.summary }}
-            <small class="timer">
-              {{ timeLeft(r) }}
-              @if (claimer(r); as who) {
-                · claimed by {{ who }}
-              }
-            </small>
-          </button>
-        } @empty {
-          <p>{{ filtered() ? 'No pending request matches.' : 'Nothing waiting. Create a demo refund.' }}</p>
+      <div class="work">
+        @if (message()) {
+          <p [class]="failed() ? 'alert' : 'message'" role="status">{{ message() }}</p>
         }
 
-        @if (morePending()) {
-          <button (click)="showMorePending()">Show more pending</button>
-        }
+        @if (view() === 'audit' && auth.canAudit()) {
+          <app-audit-log />
+        } @else if (view() === 'password') {
+          <app-password />
+        } @else if (view() === 'users' && user.role === 'ADMIN') {
+          <app-users />
+        } @else if (view() === 'policies' && user.role === 'ADMIN') {
+          <app-policies />
+        } @else {
+          <header class="bar">
+            <div>
+              <h1>Approval queue</h1>
+              <p>
+                <b class="num">{{ pending().length }}{{ morePending() ? '+' : '' }}</b> waiting,
+                <b class="num stop">{{ urgent() }}</b> high risk,
+                <b class="num amber">{{ unknown().length }}</b> to check
+              </p>
+            </div>
+            @if (auth.canStart()) {
+              <button class="primary" (click)="creating.set(!creating())">
+                {{ creating() ? 'Close' : 'New request' }}
+              </button>
+            }
+          </header>
 
-        @if (unknown().length) {
-          <h2>Needs checking ({{ unknown().length }})</h2>
-          @for (r of unknown(); track r.id) {
-            <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
-              <b>UNKNOWN</b> {{ r.summary }}
-            </button>
+          @if (creating() && auth.canStart()) {
+            <app-new-request (created)="created()" />
           }
-        }
 
-        <h2>Recently decided</h2>
-        @for (r of decided(); track r.id) {
-          <button class="item" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
-            <b>{{ r.status }}</b> {{ r.summary }}
-          </button>
-        } @empty {
-          <p>No decisions yet.</p>
-        }
-        @if (moreDecided()) {
-          <button (click)="showMore()">Show more</button>
-        }
-      </section>
+          <main>
+            <div class="queue">
+              <app-queue-filters (changed)="applyFilters($event)" />
 
-      <section>
-        @if (stale()) {
-          <p class="error">This request is no longer pending.</p>
-        }
-        <!-- tracking by id gives each request a fresh form -->
-        @for (r of selected() ? [selected()!] : []; track r.id) {
-          @if (statusOf(r) === 'PENDING' && auth.canDecide()) {
-            <p>
-              @if (claimer(r); as who) {
-                Claimed by <b>{{ who }}</b>
-                @if (who === auth.user()?.username || auth.user()?.role === 'ADMIN') {
-                  <button (click)="release(r)">Release</button>
+              @if (unknown().length) {
+                <h2>Needs checking</h2>
+                @for (r of unknown(); track r.id) {
+                  <button class="item UNKNOWN" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
+                    <b>{{ r.summary }}</b>
+                    <small>Outcome not confirmed</small>
+                  </button>
                 }
-              } @else {
-                <button (click)="claim(r)">Claim</button>
               }
-            </p>
-          }
-          <app-graph [requestId]="r.id" [status]="statusOf(r)" />
-          @if (statusOf(r) === 'UNKNOWN' && auth.user()?.role === 'ADMIN') {
-            <app-resolve [request]="r" (done)="finished($event)" />
-          }
-          <app-review [request]="r" (done)="finished($event)" />
-          @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
-            <app-history [request]="r" (reopened)="reopened($event)" />
-          }
-        } @empty {
-          <p>Select a request to review.</p>
+
+              <h2>Waiting for a decision</h2>
+              @for (r of pending(); track r.id) {
+                <button class="item" [class]="'item ' + r.risk_level" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
+                  <b>{{ r.summary }}</b>
+                  <small>
+                    <span class="risk">{{ r.risk_level }}</span>
+                    <span class="timer">{{ timeLeft(r) }}</span>
+                    @if (claimer(r); as who) {
+                      <span>claimed by {{ who }}</span>
+                    }
+                  </small>
+                </button>
+              } @empty {
+                <p class="empty">{{ filtered() ? 'No waiting request matches.' : 'Nothing is waiting.' }}</p>
+              }
+              @if (morePending()) {
+                <button (click)="showMorePending()">Show more pending</button>
+              }
+
+              <h2>Recently decided</h2>
+              @for (r of decided(); track r.id) {
+                <button class="item done" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
+                  <b>{{ r.summary }}</b>
+                  <small><span class="status" [class]="'status ' + r.status">{{ r.status }}</span></small>
+                </button>
+              } @empty {
+                <p class="empty">No decisions yet.</p>
+              }
+              @if (moreDecided()) {
+                <button (click)="showMore()">Show more</button>
+              }
+            </div>
+
+            <section class="detail">
+              @if (stale()) {
+                <p class="error">This request is no longer pending.</p>
+              }
+              <!-- tracking by id gives each request a fresh form -->
+              @for (r of selected() ? [selected()!] : []; track r.id) {
+                @if (statusOf(r) === 'PENDING' && auth.canDecide()) {
+                  <p class="claim">
+                    @if (claimer(r); as who) {
+                      Claimed by <b>{{ who }}</b>
+                      @if (who === auth.user()?.username || auth.user()?.role === 'ADMIN') {
+                        <button (click)="release(r)">Release</button>
+                      }
+                    } @else {
+                      <button (click)="claim(r)">Claim so others wait</button>
+                    }
+                  </p>
+                }
+                <app-graph [requestId]="r.id" [status]="statusOf(r)" />
+                @if (statusOf(r) === 'UNKNOWN' && auth.user()?.role === 'ADMIN') {
+                  <app-resolve [request]="r" (done)="finished($event)" />
+                }
+                <app-review [request]="r" (done)="finished($event)" />
+                @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
+                  <app-history [request]="r" (reopened)="reopened($event)" />
+                }
+              } @empty {
+                <div class="idle">
+                  <span class="boom" aria-hidden="true"></span>
+                  <h2>Choose a request to review</h2>
+                  <p>Nothing runs until a person lets it through.</p>
+                </div>
+              }
+            </section>
+          </main>
         }
-      </section>
-    </main>
-    }
+      </div>
+    </div>
     } @else {
       <app-login />
     }
@@ -165,7 +174,10 @@ export class App {
     this.all().filter((r) => !['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status)),
   );
   readonly unknown = signal<HitlRequest[]>([]);
-  readonly demo = signal(false);
+  readonly creating = signal(false);
+  readonly urgent = computed(
+    () => this.pending().filter((r) => ['HIGH', 'CRITICAL'].includes(r.risk_level)).length,
+  );
   private readonly filters = signal<Record<string, string>>({});
   readonly filtered = computed(() =>
     Object.entries(this.filters()).some(([key, value]) => key !== 'sort' && value),
@@ -178,7 +190,6 @@ export class App {
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
   readonly failed = signal(false); // true shows the message in red
-  readonly reading = signal(false);
   readonly view = signal<'queue' | 'audit' | 'users' | 'policies' | 'password'>('queue');
   private readonly now = signal(Date.now());
 
@@ -193,7 +204,6 @@ export class App {
 
   constructor() {
     this.auth.restore(); // stay signed in after a page reload
-    this.api.config().subscribe((c) => this.demo.set(c.demo));
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
     effect((onCleanup) => {
@@ -243,10 +253,6 @@ export class App {
     this.message.set(text);
   }
 
-  toggle(view: 'audit' | 'users' | 'policies' | 'password') {
-    this.view.set(this.view() === view ? 'queue' : view);
-  }
-
   statusOf(request: HitlRequest) {
     return this.all().find((r) => r.id === request.id)?.status ?? request.status;
   }
@@ -254,6 +260,7 @@ export class App {
   signOut() {
     this.auth.logout();
     this.view.set('queue');
+    this.creating.set(false);
     this.selected.set(null);
     this.all.set([]);
     this.unknown.set([]);
@@ -283,7 +290,7 @@ export class App {
         this.morePending.set(open.more);
         this.moreDecided.set(done.headers.has('X-Next-Cursor') && this.decidedLimit < 200);
       },
-      error: () => this.fail('Cannot reach the server. Is uvicorn running?'),
+      error: () => this.fail('Cannot reach the server. Check your connection and try again.'),
     });
   }
 
@@ -324,50 +331,15 @@ export class App {
     this.refresh();
   }
 
-  newDemo(amount: number) {
-    const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
-    this.api.startDemo(order, amount).subscribe(() => {
-      this.notify('');
-      this.refresh();
-    });
+  created() {
+    this.creating.set(false);
+    this.notify('Request created. It is waiting for approval.');
+    this.refresh();
   }
 
-  readComplaint(box: HTMLTextAreaElement) {
-    const text = box.value.trim();
-    if (text.length < 10) {
-      this.fail('Write the complaint first (at least 10 characters).');
-      return;
-    }
-    this.reading.set(true);
-    this.api.startFromComplaint(text).subscribe({
-      next: () => {
-        box.value = '';
-        this.reading.set(false);
-        this.notify('');
-        this.refresh();
-      },
-      error: (e) => {
-        this.reading.set(false);
-        this.fail(e.error?.detail ?? 'Could not reach the server.');
-      },
-    });
-  }
-
-  newReplacement() {
-    const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
-    this.api.startReplacement(order, 'battery').subscribe(() => {
-      this.notify('');
-      this.refresh();
-    });
-  }
-
-  newVisit() {
-    const order = `CSO-${Math.floor(10000 + Math.random() * 90000)}`;
-    const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
-    this.api.startVisit(order, soon).subscribe(() => {
-      this.notify('');
-      this.refresh();
-    });
+  roleName(role: string) {
+    const name = role.replace(/_/g, ' ').toLowerCase();
+    return name.charAt(0).toUpperCase() + name.slice(1);
   }
 
   reopened(text: string) {

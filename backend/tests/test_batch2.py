@@ -23,7 +23,7 @@ def edit(client, rid, **changes):  # noqa: F811
 def test_nested_list_and_date_values_are_checked(client):  # noqa: F811
     rid = visit(client)
     for changes in ({"visit_date": "2000-01-01"}, {"visit_date": "soon"},
-                    {"contact": {"name": "Asha", "email": "asha@evil.test"}},
+                    {"contact": {"name": "Asha", "email": "not-an-email"}},
                     {"parts": ["a"] * 6}, {"order_id": "other"}):
         assert edit(client, rid, **changes).status_code == 400, changes
     r = edit(client, rid, parts=["charger", "screen"])
@@ -58,3 +58,9 @@ def test_read_only_sql():
 def test_teams_card_carries_the_text():
     card = notify.teams_card("hello")
     assert card["attachments"][0]["content"]["body"][0]["text"] == "hello"
+
+
+def test_allowed_domain_matching():
+    assert guardrails.allowed_domain("asha@example.com", ["example.com"])
+    assert not guardrails.allowed_domain("asha@evil.test", ["example.com"])
+    assert not guardrails.allowed_domain("a@b@example.com", ["example.com"])

@@ -5,8 +5,14 @@ import { AuthService } from './auth.service';
 @Component({
   selector: 'app-login',
   template: `
-    <form class="login" (submit)="submit($event, username.value, password.value)">
+    <div class="door">
+    <div class="pitch">
+      <span class="boom big" aria-hidden="true"></span>
       <h1>LangGate</h1>
+      <p>Refunds, replacements and visits wait here until a person lets them through.</p>
+    </div>
+    <form class="login" (submit)="submit($event, username.value, password.value)">
+      <h2>Sign in</h2>
       <label><span>Username</span><input #username type="text" autocomplete="username" /></label>
       <label>
         <span>Password</span>
@@ -15,11 +21,12 @@ import { AuthService } from './auth.service';
       @if (error()) {
         <p class="error">{{ error() }}</p>
       }
-      <button type="submit">Sign in</button>
+      <button type="submit" class="primary">Sign in</button>
       @if (sso()) {
         <a href="/api/v1/auth/oidc/login">Sign in with single sign-on</a>
       }
     </form>
+    </div>
   `,
 })
 export class Login {

@@ -52,10 +52,10 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 - JWT login with an HttpOnly refresh cookie and role-based access
 - Live queue updates with Server-Sent Events and Redis Pub/Sub
 
-## Demo logins
+## First sign-in (development)
 On first start, when there are no users, LangGate creates `operator`, `approver`, `admin`
-and `auditor` with the password `langgate-dev` (set `DEMO_PASSWORD` before the first
-start to use another). Sign in as `admin` to reset passwords or add your own users.
+and `auditor` with the password `langgate-dev` (set `STARTER_PASSWORD` before the first
+start to use another). For real use, run production mode below.
 
 ## Production mode
 
@@ -73,8 +73,8 @@ Set `APP_ENV=production` and the API refuses to start until these are safe:
 In production, nobody can approve a request they created; someone else has to. Set
 `REQUIRE_SECOND_PERSON=true` to try this rule in development.
 
-No demo users are created, and it will not start while an active account still uses the
-demo password. This mode does not provide HTTPS, backups or real payment and shipping
+No starter users are created, and it will not start while an active account still uses the
+starter password. This mode does not provide HTTPS, backups or real payment and shipping
 integrations on its own; see below.
 
 ## Connecting your payment or shipping service
@@ -102,9 +102,8 @@ tried 3 times, then the request is marked FAILED for a person to check.
 
 - The review form handles nested values, lists and dates, with a **Raw JSON** view.
 - `FINANCE_APPROVER` can do what an approver does, plus amounts that need a finance approver.
-- **+ Service visit** shows the nested form. Its customer email must end in `@example.com`
-  (a demo rule in `backend/app/policies.json`).
-- A `read_only_sql` rule is available for agents that propose SQL; no demo agent uses it.
+- **New request > Service visit** shows the nested form.
+- A `read_only_sql` rule is available for agents that propose SQL; no built-in agent uses it.
   Also give that agent a read-only database user.
 - Microsoft Teams alerts: set `TEAMS_WEBHOOK_URL`.
 
@@ -123,7 +122,7 @@ tried 3 times, then the request is marked FAILED for a person to check.
 ## More
 
 - [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [operations](docs/OPERATIONS.md)
-- [API description](docs/openapi.json), [demo script](docs/DEMO_SCRIPT.md), [changes](CHANGELOG.md)
+- [API description](docs/openapi.json), [walkthrough](docs/WALKTHROUGH.md), [changes](CHANGELOG.md)
 - Browser tests: `pytest e2e` with the app running.
 - Release: `git tag v1.0.0` then `git push origin v1.0.0` publishes images and the SDK package.
 - Speed: with 100,000 stored requests on PostgreSQL, the queue API's slowest p95 was under
@@ -184,5 +183,5 @@ Edit `backend/app/db.py`, then from `backend` run
 `app/migrations/versions`, and restart the API.
 
 ## Status
-A working prototype. The payment call is a stub, and the demo passwords are public,
+A working prototype. The included payment service is a stand-in that moves no money, and the starter passwords are public,
 so change them before anyone else can reach it.

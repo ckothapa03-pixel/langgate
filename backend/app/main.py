@@ -473,10 +473,6 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     async def verify_audit(request: Request, user: str = Depends(require("ADMIN", "AUDITOR"))):
         return await audit.verify(request.app.state.sessions)
 
-    @app.get("/api/v1/config")
-    async def config():
-        return {"demo": not settings.production()}  # shows or hides the demo buttons
-
     # For Docker and load balancers. Like /metrics, nginx does not expose these.
     @app.get("/health")
     async def health():

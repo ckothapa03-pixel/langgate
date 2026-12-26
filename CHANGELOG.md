@@ -23,3 +23,5 @@
 - Policy history, with the version recorded on each decision
 - Alerts are stored and retried, so a restart does not lose them
 - Queue loads more than 200 pending requests
+- New console design with a gate timeline and a New request form; demo buttons removed
+- Service visits accept any customer email domain

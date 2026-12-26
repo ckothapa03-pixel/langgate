@@ -35,7 +35,7 @@ def start_app(tmp_path):
                       json={"username": "admin", "password": "a-long-admin-password"}).status_code
 
 
-def test_production_creates_only_an_admin_and_rejects_demo_accounts(monkeypatch, tmp_path):
+def test_production_creates_only_an_admin_and_rejects_starter_accounts(monkeypatch, tmp_path):
     # The database stays SQLite here; only the account rules are under test.
     monkeypatch.setattr(settings, "check_environment", lambda: None)
     monkeypatch.delenv("DATABASE_URL", raising=False)
@@ -49,7 +49,7 @@ def test_production_creates_only_an_admin_and_rejects_demo_accounts(monkeypatch,
 
     (tmp_path / "b").mkdir()
     monkeypatch.setenv("APP_ENV", "development")
-    start_app(tmp_path / "b")  # creates the demo users
+    start_app(tmp_path / "b")  # creates the starter users
     monkeypatch.setenv("APP_ENV", "production")
-    with pytest.raises(RuntimeError, match="demo password"):
+    with pytest.raises(RuntimeError, match="starter password"):
         start_app(tmp_path / "b")

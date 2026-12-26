@@ -54,7 +54,7 @@ def hash_password(password: str, salt: bytes) -> bytes:
 
 
 ROLES = ("OPERATOR", "APPROVER", "FINANCE_APPROVER", "ADMIN", "AUDITOR")
-DEMO_USERS = {"operator": "OPERATOR", "approver": "APPROVER", "admin": "ADMIN", "auditor": "AUDITOR"}
+STARTER_USERS = {"operator": "OPERATOR", "approver": "APPROVER", "admin": "ADMIN", "auditor": "AUDITOR"}
 
 
 def password_fields(password: str) -> dict:
@@ -69,14 +69,14 @@ def password_matches(password: str, row: Account | None) -> bool:
     return hmac.compare_digest(digest, row.password_hash if row else "0" * 128)
 
 
-async def seed_demo_users(sessions):
-    """Create the four demo users, only when there are no users at all."""
+async def seed_starter_users(sessions):
+    """Create the four starter users, only when there are no users at all."""
     async with sessions() as db:
         if await db.scalar(select(Account.username).limit(1)):
             return
-        password = os.getenv("DEMO_PASSWORD", "langgate-dev")
+        password = os.getenv("STARTER_PASSWORD", "langgate-dev")
         db.add_all(Account(username=name, role=role, **password_fields(password))
-                   for name, role in DEMO_USERS.items())
+                   for name, role in STARTER_USERS.items())
         await db.commit()
 
 

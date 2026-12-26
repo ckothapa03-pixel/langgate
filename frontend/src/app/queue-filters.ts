@@ -4,10 +4,9 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
 @Component({
   selector: 'app-queue-filters',
   template: `
-    <label>
-      <span>Search</span>
-      <input #q type="search" placeholder="Order number or words" (input)="later('q', q.value)" />
-    </label>
+    <input #q class="search" type="search" aria-label="Search" placeholder="Search order number or words" (input)="later('q', q.value)" />
+    <details>
+      <summary>Sort and filter</summary>
     <label>
       <span>Order</span>
       <select #sort (change)="set('sort', sort.value)">
@@ -25,8 +24,6 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
         <option>LOW</option>
       </select>
     </label>
-    <details>
-      <summary>More filters</summary>
       <label>
         <span>Workflow</span>
         <select #wf (change)="set('workflow_name', wf.value)">

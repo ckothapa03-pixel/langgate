@@ -1516,22 +1516,6 @@
     ]
    }
   },
-  "/api/v1/config": {
-   "get": {
-    "summary": "Config",
-    "operationId": "config_api_v1_config_get",
-    "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      }
-     }
-    }
-   }
-  },
   "/health": {
    "get": {
     "summary": "Health",
