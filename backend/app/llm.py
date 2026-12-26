@@ -99,7 +99,8 @@ async def propose_from_complaint(complaint: str, thread_id: str) -> Proposal:
         answer = await call_model(complaint)
     try:
         text = re.sub(r"^```(?:json)?|```$", "", (answer or "").strip())
-        fields = {k: v for k, v in json.loads(text).items() if v is not None}
+        # A null action means the model is unsure. Keep it, so it is refused rather than a refund.
+        fields = {k: v for k, v in json.loads(text).items() if v is not None or k == "action"}
         proposal = Proposal.model_validate(fields)
     except (ValueError, AttributeError, ValidationError):
         raise HTTPException(422, "The complaint needs an order number, and either a refund amount "

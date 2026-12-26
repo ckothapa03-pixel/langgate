@@ -40,9 +40,13 @@ def execute(tool_name: str, args: dict, key: str,
                                        headers=headers)
                 if response.is_success:
                     try:
-                        return str(response.json().get("reference", ""))
+                        reference = str(response.json().get("reference") or "").strip()
                     except (ValueError, AttributeError):
-                        return ""
+                        reference = ""
+                    if not reference:  # a 200 alone is not proof that anything happened
+                        raise ActionError("The action service answered without a reference. "
+                                          "Check whether the action ran before doing it by hand.")
+                    return reference
                 if response.status_code < 500:  # a clear "no": retrying will not help
                     raise ActionError(f"The action service refused it (HTTP {response.status_code})")
                 log.warning("Action attempt %s got HTTP %s", attempt, response.status_code)

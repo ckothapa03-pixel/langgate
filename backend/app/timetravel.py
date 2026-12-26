@@ -3,15 +3,19 @@
 Only REJECTED or EXPIRED requests can be reopened: their tool never ran, so
 reopening cannot repeat an action. The new request needs approval again.
 """
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from . import audit, events, guardrails, notify, policies, telemetry
 from .auth import require
-from .db import HITLRequest
+from .db import Claim, HITLRequest
 
 REOPENABLE = ("REJECTED", "EXPIRED")
+LOCK_SECONDS = 120  # frees the lock if the server dies part way
 router = APIRouter(prefix="/api/v1/threads", tags=["Time travel"])
 
 
@@ -65,34 +69,43 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
     if not target:
         raise HTTPException(400, "Pick a checkpoint taken just before the approval step")
 
-    # Claim the old request so two admins cannot reopen it twice.
+    # One reopening at a time: the claims table allows one row per request.
     async with state.sessions() as db:
-        result = await db.execute(
-            update(HITLRequest)
-            .where(HITLRequest.id == old.id, HITLRequest.version == old.version)
-            .values(version=HITLRequest.version + 1))
-        await db.commit()
-    if result.rowcount != 1:
-        raise HTTPException(409, "Someone else is already reopening this request")
+        await db.execute(delete(Claim).where(Claim.request_id == old.id,
+                                             Claim.expires_at <= time.time()))
+        db.add(Claim(request_id=old.id, claimed_by=user, expires_at=time.time() + LOCK_SECONDS))
+        try:
+            await db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "Someone else is already reopening this request")
+    try:
+        # Another admin may have finished reopening while we were reading.
+        if (await latest_request(state, thread_id)).id != old.id:
+            raise HTTPException(409, "This request has already been reopened")
 
-    patch = {"status": "AWAITING_APPROVAL", "result_message": ""}
-    if body.proposed_amount is not None:
-        patch["proposed_amount"] = body.proposed_amount
-    # Forking adds a new branch; the original checkpoints are kept.
-    with telemetry.span("workflow.rewind", thread_id, user=user):
-        fork = await state.graph.aupdate_state(target.config, patch, as_node="propose_refund")
-        await state.graph.ainvoke(None, fork)
+        patch = {"status": "AWAITING_APPROVAL", "result_message": ""}
+        if body.proposed_amount is not None:
+            patch["proposed_amount"] = body.proposed_amount
+        # Forking adds a new branch; the original checkpoints are kept.
+        with telemetry.span("workflow.rewind", thread_id, user=user):
+            fork = await state.graph.aupdate_state(target.config, patch, as_node="propose_refund")
+            await state.graph.ainvoke(None, fork)
 
-    snapshot = await state.graph.aget_state({"configurable": {"thread_id": thread_id}})
-    payload = snapshot.tasks[0].interrupts[0].value
-    payload.pop("gate_version")
-    row = HITLRequest(thread_id=thread_id,
-                      checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], created_by=user, **payload)
-    row.assigned_role = guardrails.assigned_role(
-        await policies.load(state.sessions), row.tool_name, row.proposed_args)
-    async with state.sessions() as db:
-        db.add(row)
-        await db.commit()
+        snapshot = await state.graph.aget_state({"configurable": {"thread_id": thread_id}})
+        payload = snapshot.tasks[0].interrupts[0].value
+        payload.pop("gate_version")
+        row = HITLRequest(thread_id=thread_id,
+                          checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], created_by=user, **payload)
+        row.assigned_role = guardrails.assigned_role(
+            await policies.load(state.sessions), row.tool_name, row.proposed_args)
+        async with state.sessions() as db:
+            db.add(row)
+            await db.commit()
+    finally:
+        async with state.sessions() as db:
+            await db.execute(delete(Claim).where(Claim.request_id == old.id))
+            await db.commit()
+
     await audit.append(state.sessions, request_id=row.id, thread_id=thread_id,
                        event_type="REWOUND", actor_id=user,
                        before_state={"checkpoint_id": body.checkpoint_id, "request_id": old.id},

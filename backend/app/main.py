@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -317,8 +318,16 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             row = await db.get(HITLRequest, request_id)
         if not row:
             raise HTTPException(404, "Request not found")
-        if row.idempotency_key == idempotency_key:  # safe client retry
-            return {"request_id": row.id, "status": row.status, "replayed": True}
+        if row.idempotency_key == idempotency_key:  # a retry, if it is the same decision
+            if row.status == "RESUMING":
+                raise HTTPException(409, "This decision is still being processed")
+            wanted = None if body.action == "REJECT" else (
+                row.proposed_args if body.action == "APPROVE" else body.modified_args)
+            if (row.decided_by, row.decision_reason, row.final_args) != (user, body.reason, wanted):
+                raise HTTPException(409, "This Idempotency-Key was used for a different decision")
+            snapshot = await graph.aget_state({"configurable": {"thread_id": row.thread_id}})
+            return {"request_id": row.id, "status": row.status, "replayed": True,
+                    "result_message": snapshot.values.get("result_message", "")}
 
         if row.status == "PENDING" and sla.overdue(row):
             raise HTTPException(409, "The time limit for this request has passed")
@@ -354,14 +363,17 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 raise HTTPException(403, message)
 
         async with sessions() as db:
-            result = await db.execute(
-                update(HITLRequest)
-                .where(HITLRequest.id == request_id, HITLRequest.status == "PENDING",
-                       HITLRequest.version == body.version,
-                       ~claims.held_by_someone_else(request_id, user))
-                .values(status="RESUMING", version=HITLRequest.version + 1,
-                        idempotency_key=idempotency_key))
-            await db.commit()
+            try:
+                result = await db.execute(
+                    update(HITLRequest)
+                    .where(HITLRequest.id == request_id, HITLRequest.status == "PENDING",
+                           HITLRequest.version == body.version,
+                           ~claims.held_by_someone_else(request_id, user))
+                    .values(status="RESUMING", version=HITLRequest.version + 1,
+                            idempotency_key=idempotency_key))
+                await db.commit()
+            except IntegrityError:  # the key is unique across all requests
+                raise HTTPException(409, "This Idempotency-Key was used for a different request")
         if result.rowcount != 1:
             raise HTTPException(409, "Already processed, claimed by someone else, or out of date")
         await events.publish(request.app.state.broker, "REQUEST_UPDATED", request_id)
