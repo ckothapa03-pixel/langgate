@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
 
@@ -15,12 +16,26 @@ import { AuthService } from './auth.service';
         <p class="error">{{ error() }}</p>
       }
       <button type="submit">Sign in</button>
+      @if (sso()) {
+        <a href="/api/v1/auth/oidc/login">Sign in with single sign-on</a>
+      }
     </form>
   `,
 })
 export class Login {
   private auth = inject(AuthService);
-  readonly error = signal('');
+  readonly error = signal(
+    new URLSearchParams(location.search).has('sso_error')
+      ? 'Single sign-on did not work. Ask an admin to check your account.'
+      : '',
+  );
+  readonly sso = signal(false);
+
+  constructor() {
+    inject(HttpClient)
+      .get<{ enabled: boolean }>('/api/v1/auth/oidc')
+      .subscribe({ next: (r) => this.sso.set(r.enabled), error: () => this.sso.set(false) });
+  }
 
   submit(event: Event, username: string, password: string) {
     event.preventDefault();

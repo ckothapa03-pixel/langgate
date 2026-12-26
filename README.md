@@ -108,6 +108,18 @@ tried 3 times, then the request is marked FAILED for a person to check.
   Also give that agent a read-only database user.
 - Microsoft Teams alerts: set `TEAMS_WEBHOOK_URL`.
 
+## Single sign-on and privacy
+
+- **SSO:** register a web app with your provider (Google, Microsoft Entra, Okta, Keycloak),
+  with redirect address `https://<your-host>/api/v1/auth/oidc/callback`, then set `OIDC_ISSUER`,
+  `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI`. An admin first adds each
+  user with their email address as the username. Providers that send no `email_verified`
+  (such as Entra) need `OIDC_USERNAME_CLAIM=preferred_username`.
+- **Redaction:** complaints and log messages have emails, cards, Aadhaar, PAN, phone, UPI and
+  social security numbers removed. It does not catch names or addresses; `REDACT_HOOK`
+  (`package.module:function`) can add your own detector.
+- **CORS:** off. Set `CORS_ORIGINS` only if the web app is on a different address from the API.
+
 ## Running it
 
 - **HTTPS:** add `-f deploy/docker-compose.https.yml` to the compose command.

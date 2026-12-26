@@ -21,6 +21,13 @@ def second_person_required() -> bool:
     return value == "true" if value else production()
 
 
+def cors_origins() -> list[str]:
+    origins = [o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+    if "*" in origins:
+        raise RuntimeError("CORS_ORIGINS must list exact addresses, not *")
+    return origins
+
+
 def _stop(problems: list[str]):
     if problems:
         raise RuntimeError("Not safe to start in production:\n- " + "\n- ".join(problems))

@@ -11,6 +11,7 @@ from datetime import date
 from contextlib import asynccontextmanager
 from typing import Literal
 
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -19,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, telemetry, timetravel
+from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
 from . import llm, migrate, users
 from .redact import redact
 from . import policies
@@ -141,7 +142,15 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     logs.setup()
     app = FastAPI(title="LangGate", lifespan=lifespan)
     app.add_middleware(audit.Caller)
+    if origins := settings.cors_origins():
+        # Only needed when the web app is served from a different address than the API.
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
+                           allow_methods=["GET", "POST", "PUT", "PATCH"],
+                           allow_headers=["Authorization", "Content-Type", "Idempotency-Key",
+                                          "traceparent", "X-Request-ID"],
+                           expose_headers=["X-Next-Cursor", "X-Request-ID"])
     app.include_router(auth.router)
+    app.include_router(sso.router)
     app.include_router(timetravel.router)
     app.include_router(claims.router)
     app.include_router(users.router)

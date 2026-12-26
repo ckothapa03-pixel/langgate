@@ -17,7 +17,7 @@ ROLES = ("OPERATOR", "APPROVER", "ADMIN", "AUDITOR")  # FINANCE_APPROVER counts 
 
 
 class NewUser(BaseModel):
-    username: str = Field(pattern=r"^[a-z0-9_.-]{3,32}$")
+    username: str = Field(pattern=r"^[a-z0-9_.+@-]{3,128}$")
     password: str = Field(min_length=8, max_length=128)
     role: Role
 

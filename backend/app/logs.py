@@ -5,6 +5,7 @@ import os
 from datetime import datetime, timezone
 
 from . import audit
+from .redact import RedactLogs, hook
 
 
 class JsonFormatter(logging.Formatter):
@@ -21,7 +22,14 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry)
 
 
+_redact = RedactLogs()
+
+
 def setup():
+    hook()  # a misspelt REDACT_HOOK stops the start, not the first complaint
+    for name in ("uvicorn.access", "uvicorn.error", "langgate.sla", "langgate.notify",
+                 "langgate.actions", "langgate.recovery", "langgate.sso", "langgate.decisions"):
+        logging.getLogger(name).addFilter(_redact)  # adding the same filter twice is ignored
     if os.getenv("LOG_FORMAT") != "json":
         return
     handler = logging.StreamHandler()

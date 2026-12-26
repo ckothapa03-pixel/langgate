@@ -61,7 +61,7 @@ class Policy(Base):
 class Account(Base):
     __tablename__ = "users"
 
-    username: Mapped[str] = mapped_column(String(32), primary_key=True)
+    username: Mapped[str] = mapped_column(String(128), primary_key=True)
     role: Mapped[str] = mapped_column(String(16))
     password_salt: Mapped[str] = mapped_column(String(32))
     password_hash: Mapped[str] = mapped_column(String(128))
@@ -83,7 +83,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     seq_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    request_id: Mapped[str] = mapped_column(String(36))
+    request_id: Mapped[str] = mapped_column(String(128))  # a username for user events
     thread_id: Mapped[str] = mapped_column(String(128))
     event_type: Mapped[str] = mapped_column(String(32))
     actor_id: Mapped[str] = mapped_column(String(128))
