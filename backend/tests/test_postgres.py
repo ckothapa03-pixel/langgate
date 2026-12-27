@@ -59,12 +59,30 @@ def test_two_api_copies_cannot_refund_one_order_twice(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-@pytest.mark.skipif(not (shutil.which("pg_dump") and shutil.which("pg_restore")),
-                    reason="the PostgreSQL tools are not installed")
+def matching_tools(url) -> list[str]:
+    """pg_dump and pg_restore of the server's own major version. A newer pg_restore
+    sends settings an older server rejects."""
+    engine = create_engine(url)
+    with engine.connect() as conn:
+        major = int(conn.execute(text("SHOW server_version_num")).scalar()) // 10000
+    engine.dispose()
+    found = []
+    for name in ("pg_dump", "pg_restore"):
+        own = f"/usr/lib/postgresql/{major}/bin/{name}"
+        tool = own if os.path.exists(own) else shutil.which(name)
+        version = subprocess.run([tool, "--version"], capture_output=True, text=True).stdout if tool else ""
+        if f") {major}." not in version:
+            # On GitHub a missing tool is a failure, so the restore test cannot silently stop running.
+            (pytest.fail if os.getenv("CI") else pytest.skip)(f"{name} {major} is not installed")
+        found.append(tool)
+    return found
+
+
 def test_a_backup_restores_everything(tmp_path, monkeypatch):
     """The same pg_dump and pg_restore steps as tools/backup.ps1 and tools/restore.ps1."""
     monkeypatch.setenv("DATABASE_URL", URL)
     monkeypatch.setattr(audit, "_lock", nullcontext())
+    pg_dump, pg_restore = matching_tools(URL)
     reset(URL)
     with TestClient(create_app(str(tmp_path))) as c:
         rid = start(c)
@@ -73,9 +91,9 @@ def test_a_backup_restores_everything(tmp_path, monkeypatch):
 
     plain = URL.replace("postgresql+psycopg://", "postgresql://")
     dump = str(tmp_path / "langgate.dump")
-    subprocess.run(["pg_dump", "-Fc", "-f", dump, plain], check=True)
+    subprocess.run([pg_dump, "-Fc", "-f", dump, plain], check=True)
     reset(URL)  # the data is gone
-    subprocess.run(["pg_restore", "-d", plain, "--clean", "--if-exists", "--single-transaction", dump],
+    subprocess.run([pg_restore, "-d", plain, "--clean", "--if-exists", "--single-transaction", dump],
                    check=True)
 
     with TestClient(create_app(str(tmp_path))) as c:
