@@ -8,9 +8,16 @@ flowchart LR
   API <--> R[(Redis: live events, rate limits)]
   API --> G[LangGraph]
   G --> A[Payment or shipping service]
+  API --> O[Order system]
+  X[Other agents] -->|agent key| API
   API --> N[Slack, Teams, email, webhooks]
   API --> M[Language model]
 ```
+
+## Other agents
+
+An agent with a key sends its action to `/api/v1/agent/actions`. It joins the same queue. LangGate
+records the decision; the agent reads it, carries the action out itself and reports back.
 
 ## One approval, start to finish
 

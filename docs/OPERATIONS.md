@@ -4,6 +4,9 @@
 - [ ] `APP_ENV=production` starts without errors.
 - [ ] HTTPS with a real certificate.
 - [ ] Real payment or shipping service, and it rejects a repeated `Idempotency-Key`.
+- [ ] `ORDER_SERVICE_URL` points at your real order system.
+- [ ] Each agent has its own key, and unused keys are disabled.
+- [ ] `deploy/prometheus-alerts.yml` loaded into your monitoring.
 - [ ] Backups scheduled, copied off the machine, and one restore tried.
 - [ ] Second person rule confirmed with two real users.
 - [ ] Data owner has approved sending complaint text to the model provider.
@@ -15,7 +18,8 @@
 | `/ready` fails | Database unreachable | Check PostgreSQL |
 | `langgate_queue_depth` keeps rising | Reviewers are behind | Add reviewers |
 | `langgate_sla_breaches_total` rises | Requests are expiring | Check staffing and alerts |
-| A request is `FAILED` | The action was refused or not confirmed | Check the payment system before doing anything by hand |
+| A request is `FAILED` | The action was refused, so it did not run | Read the reason in the audit log |
+| A request is `UNKNOWN` | The action may or may not have run | Check the payment system, then resolve it (below) |
 | Hash chain check fails | Someone changed the audit table | Keep the database as it is and investigate |
 
 ## Kubernetes

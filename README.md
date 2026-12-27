@@ -8,49 +8,49 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 **Stack:** Python, LangGraph, FastAPI, PostgreSQL / SQLite, Redis, Angular, Docker
 
 ## Screenshots
-**Review:** edit the agent's proposal and compare before and after.
+**Review:** the order's details, the agent's proposal, and your version before and after.
 
 ![Review screen](docs/screenshots/review.png)
 
-**Safety check:** a complaint with no amount creates nothing.
+**Order check:** a request for an order that does not exist never reaches the queue.
 
-![Blocked complaint](docs/screenshots/blocked.png)
+![Refused request](docs/screenshots/refused.png)
 
 **Audit log:** every decision, with hash-chain verification.
 
 ![Audit log](docs/screenshots/audit-log.png)
+
+**Agents:** other programs get their own keys. They can ask, but never approve.
+
+![Agents](docs/screenshots/agents.png)
 
 **Users:** admins manage accounts and roles.
 
 ![User management](docs/screenshots/users.png)
 
 ## Features
-- An LLM reads a customer complaint and chooses a refund or a replacement part; a person
-  approves it
-- Two agent actions behind the same gate: issue a refund, or send a replacement part
-- Phone numbers, emails, card, Aadhaar and PAN numbers are removed from complaints before
-  the model sees them (pattern matching, so names and addresses are not caught)
-- Admin screen for limits, including amounts only an admin may approve
-- Queue filtered by risk, with cursor pagination in the API
-- `hitl_gate()` SDK built on LangGraph `interrupt()`
-- Review form generated from the tool's JSON Schema
-- Server-side guardrails configured in `backend/app/policies.json`, and read-only fields
-- Workflow graph, before/after comparison and decision history
-- Claim and release, so two reviewers do not work on the same request
-- Version check and idempotency key to prevent double execution
-- Time limits per risk level; overdue requests expire without running
-- Checkpoint history, and safe reopening of rejected or expired requests
-- HMAC-signed webhook alerts for high-risk and expired requests
-- Background recovery for approvals interrupted by a crash (never re-runs the action)
-- Hash-chained, tamper-evident audit log with verification and CSV export
-- OpenTelemetry traces in Jaeger, and Prometheus metrics at `/metrics`
-- Alembic database migrations, applied automatically at startup
-- Sign-in limit: 5 attempts per user and address, and 20 per user from all addresses, then a 5-minute wait
-- GitHub Actions runs the tests and the frontend build on every push
-- Signing out ends the session on the server, including copied tokens
-- Admin screen to add users, change roles, reset passwords and disable accounts
-- JWT login with an HttpOnly refresh cookie and role-based access
-- Live queue updates with Server-Sent Events and Redis Pub/Sub
+**Approvals**
+- Refunds, replacement parts and service visits, created from a form or from a customer's
+  message (an LLM proposes; a person decides)
+- Orders are checked before queueing and again at approval, so a refund cannot exceed what was paid
+- Other agents can send their own actions for approval with the SDK
+- Approve, edit or reject; server-side rules, read-only fields and editable limits with history
+- Claim and release, a second-person rule, and time limits that expire requests without running them
+
+**Safety**
+- One action per case, with idempotency keys and one refund and one replacement per order
+- An unconfirmed outcome is marked UNKNOWN for a person to check, never silently repeated
+- Hash-chained audit log with verification and CSV export
+- Personal details are removed from messages before the model sees them (pattern matching,
+  so names and addresses are not caught)
+
+**Sign-in**
+- Roles, rotating refresh tokens, sign-in limits, account management and optional single sign-on
+
+**Running it**
+- Live queue updates, alerts by webhook, Teams or email, Jaeger traces and Prometheus metrics
+- PostgreSQL or SQLite with automatic migrations, backup and restore scripts
+- Tests, security scans and browser accessibility checks in GitHub Actions
 
 ## First sign-in (development)
 On first start, when there are no users, LangGate creates `operator`, `approver`, `admin`
@@ -76,10 +76,6 @@ For real use set `ORDER_SERVICE_URL` to your order system (see `backend/app/orde
 An admin creates a key under **Agents**. The agent sends actions, waits for the decision and
 carries them out itself; see `sdk/README.md` and `tools/example_agent.py`.
 
-## Backups
-`.\tools\backup.ps1` saves the database, `.\tools\restore.ps1 <file>` replaces it, and
-`.\tools\test_restore.ps1` proves a backup restores without touching your data.
-
 ## Production mode
 
 Set `APP_ENV=production` and the API refuses to start until these are safe:
@@ -91,6 +87,7 @@ Set `APP_ENV=production` and the API refuses to start until these are safe:
 | `POSTGRES_PASSWORD` | your own, using letters and numbers (set it before the database is first created) |
 | `WEBHOOK_SECRET` | your own |
 | `ACTION_URL`, `ACTION_SECRET` | your service, and 32 or more random characters |
+| `ORDER_SERVICE_URL` | your order system |
 | `ADMIN_PASSWORD` | 12 or more characters; creates the first `admin` on an empty database |
 
 In production, nobody can approve a request they created; someone else has to. Set
@@ -109,8 +106,9 @@ the final values as JSON and these headers:
 - `X-LangGate-Timestamp` and `X-LangGate-Signature`: `sha256=` HMAC, using `ACTION_SECRET`,
   of the timestamp, a dot and the body.
 
-Reply 2xx with `{"reference": "..."}`. A 4xx is treated as a refusal. Errors and timeouts are
-tried 3 times, then the request is marked FAILED for a person to check.
+Reply 2xx with `{"reference": "..."}`. A 4xx is a refusal and the request is marked FAILED (408, 409 and 425 count as
+unsure). Errors and timeouts are tried 3 times, then the request is marked UNKNOWN for an admin
+to check.
 `tools/action_service.py` is a working example that moves no money.
 
 ## Security and alerts
@@ -155,6 +153,7 @@ tried 3 times, then the request is marked FAILED for a person to check.
 
 - **HTTPS:** add `-f deploy/docker-compose.https.yml` to the compose command.
 - **Backup:** `.\tools\backup.ps1`. **Restore:** `.\tools\restore.ps1 backups\<file>`.
+  **Check a backup restores:** `.\tools\test_restore.ps1` (your data is not touched).
   Backups hold real data: keep them private and copy them to another machine.
 - **Health:** `/health` and `/ready` on port 8000. Set `LOG_FORMAT=json` for JSON logs.
 
@@ -206,5 +205,7 @@ Edit `backend/app/db.py`, then from `backend` run
 `app/migrations/versions`, and restart the API.
 
 ## Status
-A working prototype. The included payment service is a stand-in that moves no money, and the starter passwords are public,
-so change them before anyone else can reach it.
+The approval layer is built and tested. The included order, payment and shipping service is a
+stand-in that moves no money, and the starter passwords are public. Before real use, connect your
+own services, run production mode over HTTPS and have someone independent review the security
+([checklist](docs/OPERATIONS.md)).
