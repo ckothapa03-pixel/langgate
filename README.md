@@ -209,9 +209,3 @@ The approval layer is built and tested. The included order, payment and shipping
 stand-in that moves no money, and the starter passwords are public. Before real use, connect your
 own services, run production mode over HTTPS and have someone independent review the security
 ([checklist](docs/OPERATIONS.md)).
-
-## License
-
-[Apache License 2.0 with one condition](LICENSE). Copyright 2026 Chaithanya Kothapalli.
-
-Everything is free to use. The one condition: no one may sell this software as their own without written permission.
