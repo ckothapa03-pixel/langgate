@@ -5,7 +5,7 @@ langgraph-checkpoint-sqlite==3.2.0
 sqlalchemy[asyncio]==2.1.10
 aiosqlite==0.22.1
 jsonschema==4.26.0
-pytest==9.1.1
+pytest==9.2.0
 httpx==0.29.0
 langgraph-checkpoint-postgres==3.3.0
 psycopg[binary,pool]==3.3.10
