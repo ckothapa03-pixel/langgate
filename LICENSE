@@ -1,26 +1,12 @@
-LangGate License: Apache License 2.0 with an Own-Product Condition
+LangGate License: Apache License 2.0 with one condition
 Copyright 2026 Chaithanya Kothapalli
 
-ADDITIONAL CONDITION
-The software is licensed under the Apache License, Version 2.0, below, subject
-to this condition. If this condition conflicts with the Apache License, this
+CONDITION
+Everything is free to use under the Apache License, Version 2.0, below, with one
+condition: no one may sell this software, or a modified or renamed copy of it,
+as their own, without written permission from the copyright holder. This applies
+to everyone who receives a copy. If it conflicts with the Apache License, this
 condition applies.
-
-You MAY, without asking:
-  - use, copy, change and share the software;
-  - use it inside a business and for clients, and make money from doing so;
-  - charge for running, hosting, maintaining or supporting it, including by
-    subscription, and for installation, customisation and consulting.
-
-You MAY NOT, without written permission from the copyright holder:
-  - sell the software, or a modified or renamed version of it, as your own
-    software;
-  - claim that you created it.
-
-If you charge for anything based on the software, you must tell your customers
-that it is built on LangGate by Chaithanya Kothapalli.
-
-Every copy or modified version you share must carry this condition.
 
 ------------------------------------------------------------------------------
 
@@ -213,7 +199,7 @@ Every copy or modified version you share must carry this condition.
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright [yyyy] [name of copyright owner]
+   Copyright 2026 Chaithanya Kothapalli
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
