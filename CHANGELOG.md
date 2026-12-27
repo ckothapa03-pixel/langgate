@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0
+## 1.0.0 (not released yet)
 - Approval queue with live updates, claims, time limits and filters
 - Schema-built review forms with nested values, lists and dates
 - Guardrails, approval by role, second-person rule

@@ -1,4 +1,4 @@
-# Local use only: login is still a placeholder, so ports are bound to 127.0.0.1.
+# For local use: the default passwords are public, so ports are bound to 127.0.0.1 only.
 name: langgate
 
 services:

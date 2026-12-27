@@ -1,6 +1,6 @@
 # LangGate console
 
-Needs Node 24 LTS (or 22.22.3+). Start the backend first, then:
+Needs Node 24.15+ or 26. Start the backend first, then:
 
 ```bash
 npm install
