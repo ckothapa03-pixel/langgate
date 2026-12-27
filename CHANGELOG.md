@@ -13,6 +13,9 @@
 - Escalation alerts, a Reports screen and two-step login
 - Daily backup container, optional Prometheus and Alertmanager
 - CI builds and tests the Docker setup
+- Hardening: a code is needed to turn off two-step login, its keys can be encrypted (MFA_KEY),
+  single sign-on is tied to the provider's ID, agents have a lowest risk level, a server keeps
+  and checks its claim on a running action, and reports count only our own refunds
 - An unsure AI answer is refused instead of becoming a refund
 - Decision, audit record and execution job are saved together before anything runs
 - UNKNOWN status when nobody confirmed an action; admins mark it done, not done, or retry

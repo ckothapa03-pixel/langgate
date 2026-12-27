@@ -7,7 +7,7 @@ from app.main import create_app
 SAFE = {"APP_ENV": "production", "JWT_SECRET_KEY": "x" * 40, "COOKIE_SECURE": "true",
         "DATABASE_URL": "postgresql+psycopg://u:Str0ngPass@db/lg", "WEBHOOK_SECRET": "mine",
         "ACTION_URL": "https://pay.example.com",
-        "ORDER_SERVICE_URL": "https://orders.example.com", "ACTION_SECRET": "y" * 40}
+        "ORDER_SERVICE_URL": "https://orders.example.com", "ACTION_SECRET": "y" * 40, "MFA_KEY": "z" * 40}
 
 
 def use(monkeypatch, **changes):

@@ -162,5 +162,6 @@ def test_two_step_login_and_reports(browser):
     fresh.click("button:text-is('Account security')")
     again = fresh.locator("section", has_text="Two-step login")
     again.locator("input[type=password]").fill(PASSWORD)
+    again.locator("input[autocomplete=one-time-code]").fill(app_code(secret, 1))
     again.locator("button:text-is('Turn off')").click()
     expect(again.locator("button:text-is('Set up')")).to_be_visible()

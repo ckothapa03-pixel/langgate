@@ -4,6 +4,7 @@ The decision, its audit record and a job are saved in one transaction before any
 runs. A job that never started is safe to run later. A job that started and did not
 finish is UNKNOWN: it is never repeated unless an admin asks for it.
 """
+import asyncio
 import logging
 import os
 import time
@@ -48,11 +49,44 @@ async def take(sessions, request_id: str) -> ExecutionJob | None:
         return await db.get(ExecutionJob, request_id)
 
 
+async def renew(sessions, job: ExecutionJob) -> bool:
+    """Extend the lease. False once someone else has taken the job over.
+
+    "attempts" goes up every time the job is taken, so it tells holders apart.
+    """
+    async with sessions() as db:
+        result = await db.execute(
+            update(ExecutionJob)
+            .where(ExecutionJob.request_id == job.request_id,
+                   ExecutionJob.attempts == job.attempts)
+            .values(lease_until=time.time() + LEASE_SECONDS))
+        await db.commit()
+    return result.rowcount == 1
+
+
+async def heartbeat(sessions, job: ExecutionJob):
+    while True:
+        await asyncio.sleep(LEASE_SECONDS / 3)
+        try:
+            if not await renew(sessions, job):
+                return
+        except Exception:  # a short database problem; try again next time
+            log.warning("Could not renew the lease on %s", job.request_id)
+
+
 async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
                  event: str, actor: str, note: str | None = None, after: dict | None = None,
                  expected: tuple = ("RESUMING",)):
     """Save the outcome, its audit record and the clean-up together."""
     async with audit.transaction(state.sessions) as db:
+        if expected == ("RESUMING",):  # a worker reporting: it must still hold the job
+            held = await db.execute(
+                update(ExecutionJob)
+                .where(ExecutionJob.request_id == row.id, ExecutionJob.attempts == job.attempts)
+                .values(lease_until=ExecutionJob.lease_until))
+            if held.rowcount != 1:
+                log.warning("Result for %s ignored: another server took the job over", row.id)
+                return False
         result = await db.execute(
             update(HITLRequest)
             .where(HITLRequest.id == row.id, HITLRequest.status.in_(expected))
@@ -82,6 +116,7 @@ async def run(state, request_id: str) -> dict | None:
     async with state.sessions() as db:
         row = await db.get(HITLRequest, request_id)
     config = {"configurable": {"thread_id": row.thread_id}}
+    beat = asyncio.create_task(heartbeat(state.sessions, job))
     try:
         with telemetry.span("workflow.resume", row.thread_id, request_id=row.id,
                             checkpoint_id=row.checkpoint_id, action=job.decision,
@@ -101,6 +136,8 @@ async def run(state, request_id: str) -> dict | None:
             log.exception("Execution of %s failed", row.id)
         await settle(state, row, job, status, event=status, actor="SYSTEM", note=message)
         raise Unconfirmed(message, status if known else "ERROR")
+    finally:
+        beat.cancel()
     await settle(state, row, job, EVENTS[job.decision], event="RESUMED", actor=job.reviewer,
                  after={"workflow_status": output["status"]})
     return output
@@ -161,7 +198,7 @@ async def resolve(request_id: str, body: Resolution, request: Request,
             if result.rowcount != 1:
                 raise HTTPException(409, "Someone else is resolving this")
             await db.execute(update(ExecutionJob).where(ExecutionJob.request_id == row.id)
-                             .values(lease_until=0, attempts=0))
+                             .values(lease_until=0))
             await audit.add(db, request_id=row.id, thread_id=row.thread_id,
                             event_type="RETRIED", actor_id=admin, reason=reason)
             await db.commit()

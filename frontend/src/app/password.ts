@@ -46,10 +46,14 @@ import { AuthService } from './auth.service';
         <button (click)="codes.set([])">I have saved them</button>
       } @else if (auth.user()?.mfa) {
         <p>On. You are asked for a code from your authenticator app when you sign in.</p>
-        <form (submit)="turnOff($event, offPassword)">
+        <form (submit)="turnOff($event, offPassword, offCode)">
           <label>
             <span>Password</span>
             <input #offPassword type="password" autocomplete="current-password" />
+          </label>
+          <label>
+            <span>Code from the app or a recovery code</span>
+            <input #offCode type="text" autocomplete="one-time-code" />
           </label>
           <button type="submit">Turn off</button>
         </form>
@@ -111,10 +115,10 @@ export class Password {
     });
   }
 
-  turnOff(event: Event, password: HTMLInputElement) {
+  turnOff(event: Event, password: HTMLInputElement, code: HTMLInputElement) {
     event.preventDefault();
     this.mfaError.set('');
-    this.auth.disableMfa(password.value).subscribe({ error: (e) => this.mfaFailed(e) });
+    this.auth.disableMfa(password.value, code.value.trim()).subscribe({ error: (e) => this.mfaFailed(e) });
   }
 
   private mfaFailed(e: { error?: { detail?: unknown } }) {

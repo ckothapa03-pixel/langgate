@@ -27,8 +27,17 @@ router = APIRouter(prefix="/api/v1", tags=["Agents"])
 bearer = HTTPBearer(auto_error=False)
 
 
+Risk = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+LEVELS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
 class NewAgent(BaseModel):
     name: str = Field(pattern=r"^[a-z][a-z0-9_-]{2,30}$")
+    min_risk: Risk = "HIGH"
+
+
+class Floor(BaseModel):
+    min_risk: Risk
 
 
 class Submission(BaseModel):
@@ -37,7 +46,7 @@ class Submission(BaseModel):
     summary: str = Field(min_length=3, max_length=200)
     args: dict
     editable_fields: list[str] = Field(default_factory=list, max_length=20)
-    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "HIGH"
+    risk_level: Risk = "HIGH"
     reason: str = Field(default="", max_length=1000)
 
 
@@ -96,7 +105,7 @@ async def record(request: Request, event: str, admin: str, name: str):
 async def list_agents(request: Request, admin: str = Depends(require("ADMIN"))):
     async with request.app.state.sessions() as db:
         return [{"name": a.name, "active": a.active, "created_by": a.created_by,
-                 "created_at": a.created_at}
+                 "created_at": a.created_at, "min_risk": a.min_risk}
                 for a in await db.scalars(select(AgentKey).order_by(AgentKey.name))]
 
 
@@ -104,7 +113,8 @@ async def list_agents(request: Request, admin: str = Depends(require("ADMIN"))):
 async def create_agent(body: NewAgent, request: Request, admin: str = Depends(require("ADMIN"))):
     key, digest = new_key()
     async with request.app.state.sessions() as db:
-        db.add(AgentKey(name=body.name, key_hash=digest, created_by=admin))
+        db.add(AgentKey(name=body.name, key_hash=digest, created_by=admin,
+                        min_risk=body.min_risk))
         try:
             await db.commit()
         except IntegrityError:
@@ -119,6 +129,14 @@ async def change(request: Request, name: str, values: dict):
         await db.commit()
     if result.rowcount != 1:
         raise HTTPException(404, "Agent not found")
+
+
+@router.post("/agents/{name}/min-risk", status_code=204)
+async def set_floor(name: str, body: Floor, request: Request,
+                    admin: str = Depends(require("ADMIN"))):
+    """The agent may rate an action higher than this, never lower."""
+    await change(request, name, {"min_risk": body.min_risk})
+    await record(request, f"AGENT_RISK_{body.min_risk}", admin, name)
 
 
 @router.post("/agents/{name}/new-key")
@@ -155,6 +173,7 @@ async def submit(body: Submission, request: Request, response: Response,
         pending = await db.scalar(select(func.count()).select_from(HITLRequest).where(
             HITLRequest.created_by == f"agent:{agent}", HITLRequest.status == "PENDING"))
         known = await db.scalar(select(AgentAction).where(*mine))
+        floor = await db.scalar(select(AgentKey.min_risk).where(AgentKey.name == agent))
         if known:
             row = await latest(db, known.thread_id)
             if row:
@@ -176,7 +195,7 @@ async def submit(body: Submission, request: Request, response: Response,
 
     external = {"tool_name": tool, "summary": f"{agent}: {body.summary}", "args": body.args,
                 "schema": schema, "editable_fields": body.editable_fields,
-                "risk_level": body.risk_level, "agent": agent, "reason": body.reason}
+                "risk_level": max(body.risk_level, floor, key=LEVELS.index), "agent": agent, "reason": body.reason}
     try:
         made = await request.app.state.create_run(request, thread_id, {"external": external},
                                                   f"agent:{agent}")

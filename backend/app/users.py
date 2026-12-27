@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from . import audit, mfa, settings
+from . import audit, mfa, secretbox, settings
 from .auth import clear_attempts, count_attempt, password_fields, password_matches, require, session, user_of
 from .db import Account
 
@@ -27,6 +27,7 @@ class Changes(BaseModel):
     active: bool | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     reset_mfa: bool = False  # for someone who lost their phone
+    reset_sso: bool = False  # the person's account at the provider was replaced
 
 
 class PasswordChange(BaseModel):
@@ -42,7 +43,8 @@ def check_strength(password: str | None):
 
 def public(row: Account) -> dict:
     return {"username": row.username, "role": row.role, "active": row.active,
-            "mfa": bool(row.totp_on)}
+            "mfa": bool(row.totp_on),
+            "sso_linked": bool(row.sso_subject)}
 
 
 async def record(request: Request, event: str, actor: str, username: str, after: dict):
@@ -91,10 +93,13 @@ async def update_user(username: str, body: Changes, request: Request,
             setattr(row, name, value)
         if body.reset_mfa:
             row.totp_on, row.totp_secret, row.recovery_codes, row.totp_last_step = False, None, None, None
-        if body.password or body.reset_mfa or body.active is False:
+        if body.reset_sso:
+            row.sso_subject = None
+        if body.password or body.reset_mfa or body.reset_sso or body.active is False:
             row.session_version += 1
         await db.commit()
-    changed = {**public(row), "password_reset": bool(body.password), "mfa_reset": body.reset_mfa}
+    changed = {**public(row), "password_reset": bool(body.password), "mfa_reset": body.reset_mfa,
+               "sso_reset": body.reset_sso}
     await record(request, "USER_UPDATED", admin, username, changed)
     return public(row)
 
@@ -127,6 +132,10 @@ class Code(BaseModel):
     code: str = Field(max_length=32)
 
 
+class Removal(Proof):
+    code: str = Field(max_length=32)  # from the app, or a recovery code
+
+
 async def own_account(request: Request, user: str, password: str) -> Account:
     count_attempt((user, "mfa"))
     async with request.app.state.sessions() as db:
@@ -146,7 +155,7 @@ async def mfa_setup(body: Proof, request: Request,
         raise HTTPException(409, "Two-step login is already on")
     secret = mfa.new_secret()
     async with request.app.state.sessions() as db:
-        (await db.get(Account, user)).totp_secret = secret
+        (await db.get(Account, user)).totp_secret = secretbox.encrypt(secret)
         await db.commit()
     return {"secret": secret, "url": mfa.otpauth_url(user, secret)}
 
@@ -160,7 +169,10 @@ async def mfa_enable(body: Code, request: Request, response: Response,
         row = await db.get(Account, user)
         if row.totp_on or not row.totp_secret:
             raise HTTPException(409, "Start the set-up again")
-        step = mfa.matching_step(row.totp_secret, mfa.clean(body.code))
+        secret = secretbox.decrypt(row.totp_secret)
+        if not secret:
+            raise HTTPException(409, "Start the set-up again")
+        step = mfa.matching_step(secret, mfa.clean(body.code))
         if step is None:
             raise HTTPException(422, "That code is wrong. Check the time on your phone.")
         codes = mfa.new_recovery_codes()
@@ -174,9 +186,16 @@ async def mfa_enable(body: Code, request: Request, response: Response,
 
 
 @router.post("/me/mfa/disable")
-async def mfa_disable(body: Proof, request: Request, response: Response,
+async def mfa_disable(body: Removal, request: Request, response: Response,
                       user: str = Depends(require(*ROLES, before_mfa=True))):
+    """Needs the password and a fresh code, so a stolen session is not enough."""
     row = await own_account(request, user, body.password)
+    if not row.totp_on:
+        raise HTTPException(409, "Two-step login is already off")
+    count_attempt((user, "mfa-off"))
+    if not await mfa.use_code(request.app.state.sessions, row, body.code):
+        raise HTTPException(403, "That code is wrong or was already used")
+    clear_attempts((user, "mfa-off"))
     async with request.app.state.sessions() as db:
         row = await db.get(Account, user)
         row.totp_on, row.totp_secret, row.recovery_codes, row.totp_last_step = False, None, None, None

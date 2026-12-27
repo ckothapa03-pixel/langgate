@@ -51,6 +51,9 @@ import { AuthService } from './auth.service';
               @if (u.mfa && !isMe(u)) {
                 <button (click)="update(u, { reset_mfa: true })">Reset two-step</button>
               }
+              @if (u.sso_linked && !isMe(u)) {
+                <button (click)="update(u, { reset_sso: true })">Unlink single sign-on</button>
+              }
             </td>
           </tr>
         }
@@ -104,7 +107,7 @@ export class Users implements OnInit {
     });
   }
 
-  update(user: UserAccount, changes: { role?: string; active?: boolean; password?: string; reset_mfa?: boolean }) {
+  update(user: UserAccount, changes: { role?: string; active?: boolean; password?: string; reset_mfa?: boolean; reset_sso?: boolean }) {
     this.clear();
     if (changes.password !== undefined && changes.password.length < 8) {
       this.error.set('A password needs at least 8 characters.');

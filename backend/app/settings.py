@@ -48,6 +48,8 @@ def check_environment():
     problems = []
     if len(os.getenv("JWT_SECRET_KEY", "")) < 32:
         problems.append("Set JWT_SECRET_KEY to at least 32 random characters.")
+    if len(os.getenv("MFA_KEY", "")) < 32:
+        problems.append("Set MFA_KEY to at least 32 random characters.")
     if os.getenv("COOKIE_SECURE") != "true":
         problems.append("Set COOKIE_SECURE=true and serve the app over HTTPS.")
     url = os.getenv("DATABASE_URL", "")

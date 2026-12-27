@@ -28,7 +28,9 @@ def summarise(rows: list, waiting: list) -> dict:
     approved = sum(by_status[s] for s in APPROVED)
     answered = approved + by_status["REJECTED"]
     value = sum((Decimal(str((r.final_args or {}).get("refund_amount") or 0))
-                 for r in rows if r.status in APPROVED), Decimal(0))
+                 for r in rows
+                 # Only our own refunds: an outside agent may use the same field name.
+                 if r.status in APPROVED and r.tool_name == "issue_refund"), Decimal(0))
     reviewers: dict[str, list] = {}
     for row in decided:
         reviewers.setdefault(row.decided_by, []).append(row)

@@ -55,13 +55,23 @@ The `backup` container dumps the database daily into `backups/`, keeping 14 days
 older than 26 hours. Nothing copies the dumps off the machine; arrange that yourself.
 Restore with `tools/restore.ps1`. On Linux the files belong to root.
 
-A dump holds everything, including password hashes and the two-step login keys, so protect
-it like the database itself. The Kubernetes chart has no backup job.
+A dump holds everything, including password hashes, so protect it like the database itself.
+Two-step login keys are encrypted when `MFA_KEY` is set (required in production). Keep that
+key somewhere safe and apart from the backups; without it, only recovery codes work. The Kubernetes chart has no backup job.
 
 ## Lost phone or recovery codes
 An admin chooses **Reset two-step** on the Users screen. If the only admin is locked out,
 clear it in the database:
 `UPDATE users SET totp_on=false, totp_secret=NULL, recovery_codes=NULL, totp_last_step=NULL WHERE username='admin';`
+
+## Single sign-on identity
+The first single sign-on links an account to the provider's permanent ID for that person.
+If the provider account is recreated, an admin chooses **Unlink single sign-on** on the Users
+screen.
+
+## Agent risk levels
+Each agent has a lowest risk level (**HIGH** unless an admin changes it on the Agents screen).
+An agent can rate an action higher, never lower.
 
 ## Refund requests to your service
 `issue_refund` includes `refund_amount_minor`, the amount in paise as a whole number.

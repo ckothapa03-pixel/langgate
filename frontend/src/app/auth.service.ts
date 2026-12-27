@@ -39,9 +39,9 @@ export class AuthService {
       .pipe(tap((s) => this.save(s)));
   }
 
-  disableMfa(password: string) {
+  disableMfa(password: string, code: string) {
     return this.http
-      .post<Session>('/api/v1/users/me/mfa/disable', { password })
+      .post<Session>('/api/v1/users/me/mfa/disable', { password, code })
       .pipe(tap((s) => this.save(s)));
   }
 

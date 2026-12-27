@@ -10,7 +10,7 @@ import { Agent, ApiService } from './api.service';
       <h2>Agents</h2>
       <p class="why">
         Each agent gets its own key. A key can send actions and read the decisions on them. It can
-        never approve.
+        never approve. It can rate an action above its lowest risk, but not below it.
       </p>
 
       <form class="toolbar" (submit)="$event.preventDefault(); add(name)">
@@ -37,6 +37,7 @@ import { Agent, ApiService } from './api.service';
             <tr>
               <th>Agent</th>
               <th>State</th>
+              <th>Lowest risk</th>
               <th>Created by</th>
               <th>Actions</th>
             </tr>
@@ -44,6 +45,13 @@ import { Agent, ApiService } from './api.service';
               <tr>
                 <td>{{ agent.name }}</td>
                 <td>{{ agent.active ? 'Active' : 'Disabled' }}</td>
+                <td>
+                  <select #floor [attr.aria-label]="'Lowest risk for ' + agent.name" (change)="setRisk(agent, floor.value)">
+                    @for (level of levels; track level) {
+                      <option [value]="level" [selected]="level === agent.min_risk">{{ level }}</option>
+                    }
+                  </select>
+                </td>
                 <td>{{ agent.created_by }}</td>
                 <td>
                   <button (click)="replace(agent)">Replace key</button>
@@ -103,6 +111,19 @@ export class Agents implements OnInit {
   replace(agent: Agent) {
     if (!confirm(`Replace the key for ${agent.name}? The old key stops working.`)) return;
     this.api.newAgentKey(agent.name).subscribe({ next: ({ key }) => this.show(key), error: (e) => this.fail(e) });
+  }
+
+  readonly levels = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+
+  setRisk(agent: Agent, level: string) {
+    this.error.set('');
+    this.api.setAgentRisk(agent.name, level).subscribe({
+      next: () => this.load(),
+      error: (e) => {
+        this.fail(e);
+        this.load();
+      },
+    });
   }
 
   disable(agent: Agent) {

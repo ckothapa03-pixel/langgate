@@ -72,6 +72,7 @@ export interface OrderInfo {
 
 export interface Agent {
   name: string;
+  min_risk: string;
   active: boolean;
   created_by: string;
   created_at: string;
@@ -120,6 +121,7 @@ export interface UserAccount {
   role: string;
   active: boolean;
   mfa: boolean;
+  sso_linked: boolean;
 }
 
 export interface PolicyRule {
@@ -165,6 +167,10 @@ export class ApiService {
     return this.http.post<{ key: string }>(`/api/v1/agents/${encodeURIComponent(name)}/new-key`, {});
   }
 
+  setAgentRisk(name: string, min_risk: string) {
+    return this.http.post(`/api/v1/agents/${encodeURIComponent(name)}/min-risk`, { min_risk });
+  }
+
   disableAgent(name: string) {
     return this.http.post(`/api/v1/agents/${encodeURIComponent(name)}/disable`, {});
   }
@@ -198,7 +204,7 @@ export class ApiService {
     return this.http.post('/api/v1/users', { username, password, role });
   }
 
-  updateUser(username: string, changes: { role?: string; active?: boolean; password?: string; reset_mfa?: boolean }) {
+  updateUser(username: string, changes: { role?: string; active?: boolean; password?: string; reset_mfa?: boolean; reset_sso?: boolean }) {
     return this.http.patch(`/api/v1/users/${encodeURIComponent(username)}`, changes);
   }
 

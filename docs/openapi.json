@@ -685,12 +685,13 @@
      "Users"
     ],
     "summary": "Mfa Disable",
+    "description": "Needs the password and a fresh code, so a stolen session is not enough.",
     "operationId": "mfa_disable_api_v1_users_me_mfa_disable_post",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Proof"
+        "$ref": "#/components/schemas/Removal"
        }
       }
      },
@@ -967,6 +968,57 @@
       "HTTPBearer": []
      }
     ]
+   }
+  },
+  "/api/v1/agents/{name}/min-risk": {
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Set Floor",
+    "description": "The agent may rate an action higher than this, never lower.",
+    "operationId": "set_floor_api_v1_agents__name__min_risk_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Floor"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
    }
   },
   "/api/v1/agents/{name}/new-key": {
@@ -2093,6 +2145,11 @@
       "type": "boolean",
       "title": "Reset Mfa",
       "default": false
+     },
+     "reset_sso": {
+      "type": "boolean",
+      "title": "Reset Sso",
+      "default": false
      }
     },
     "type": "object",
@@ -2167,6 +2224,25 @@
     ],
     "title": "DecidePayload"
    },
+   "Floor": {
+    "properties": {
+     "min_risk": {
+      "type": "string",
+      "enum": [
+       "LOW",
+       "MEDIUM",
+       "HIGH",
+       "CRITICAL"
+      ],
+      "title": "Min Risk"
+     }
+    },
+    "type": "object",
+    "required": [
+     "min_risk"
+    ],
+    "title": "Floor"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -2209,6 +2285,17 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9_-]{2,30}$",
       "title": "Name"
+     },
+     "min_risk": {
+      "type": "string",
+      "enum": [
+       "LOW",
+       "MEDIUM",
+       "HIGH",
+       "CRITICAL"
+      ],
+      "title": "Min Risk",
+      "default": "HIGH"
      }
     },
     "type": "object",
@@ -2284,6 +2371,26 @@
      "password"
     ],
     "title": "Proof"
+   },
+   "Removal": {
+    "properties": {
+     "password": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Password"
+     },
+     "code": {
+      "type": "string",
+      "maxLength": 32,
+      "title": "Code"
+     }
+    },
+    "type": "object",
+    "required": [
+     "password",
+     "code"
+    ],
+    "title": "Removal"
    },
    "ReplacementPayload": {
     "properties": {

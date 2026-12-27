@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from sqlalchemy import or_, update
 
+from . import secretbox
 from .db import Account
 
 STEP = 30
@@ -54,7 +55,9 @@ def new_recovery_codes() -> list[str]:
 async def use_code(sessions, row: Account, code: str) -> bool:
     """Accept an app code or a recovery code, each only once, even if sent twice at once."""
     code = clean(code)
-    step = matching_step(row.totp_secret, code) if len(code) == 6 and code.isdigit() else None
+    secret = secretbox.decrypt(row.totp_secret)
+    step = (matching_step(secret, code)
+            if secret and len(code) == 6 and code.isdigit() else None)
     if step is not None:
         change = (update(Account)
                   .where(Account.username == row.username,

@@ -106,6 +106,8 @@ services:
       ESCALATE_AT: ${ESCALATE_AT:-0.5}
       # true: approvers and admins must use two-step login.
       REQUIRE_MFA: ${REQUIRE_MFA:-}
+      # Encrypts two-step login keys. Required in production mode.
+      MFA_KEY: ${MFA_KEY:-}
       # Alerts go to the local test receiver unless you set WEBHOOK_URL.
       # AI model. Put LLM_API_KEY in deploy/.env (never commit that file).
       LLM_API_KEY: ${LLM_API_KEY:-}

@@ -18,7 +18,7 @@ def provider(monkeypatch):
     for name, value in {"ISSUER": ISSUER, "CLIENT_ID": "lg", "CLIENT_SECRET": "s",
                         "REDIRECT_URI": "http://testserver/api/v1/auth/oidc/callback"}.items():
         monkeypatch.setenv(f"OIDC_{name}", value)
-    claims = {"email": "Asha@example.com", "email_verified": True, "aud": "lg", "iss": ISSUER}
+    claims = {"sub": "idp-1", "email": "Asha@example.com", "email_verified": True, "aud": "lg", "iss": ISSUER}
 
     async def discovery():
         return {"issuer": ISSUER, "authorization_endpoint": ISSUER + "/auth",
@@ -56,6 +56,14 @@ def test_only_accounts_an_admin_added_can_sign_in(client, provider):  # noqa: F8
     add_user(client)
     assert sign_in(client, provider) == "/"
     assert client.post("/api/v1/auth/refresh").json()["user"]["role"] == "APPROVER"
+
+
+def test_a_reused_email_cannot_take_over_the_account(client, provider):  # noqa: F811
+    add_user(client)
+    assert sign_in(client, provider) == "/"
+    assert sign_in(client, provider, sub="someone-else") == "/?sso_error=1"
+    client.patch("/api/v1/users/asha@example.com", headers=ADMIN, json={"reset_sso": True})
+    assert sign_in(client, provider, sub="someone-else") == "/"
 
 
 @pytest.mark.parametrize("bad", [{"email_verified": False}, {"aud": "another-app"},

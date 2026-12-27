@@ -140,6 +140,8 @@ class AgentKey(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+    # The agent cannot send an action below this level (migration 0017).
+    min_risk: Mapped[str] = mapped_column(String(16), default="HIGH", server_default="HIGH")
 
 
 class AgentAction(Base):
@@ -165,10 +167,11 @@ class Account(Base):
     # Raised on password reset or disabling, which ends that user's sign-ins.
     session_version: Mapped[int] = mapped_column(Integer, default=1)
     # Two-step login (migration 0016).
-    totp_secret: Mapped[str | None] = mapped_column(String(64), default=None)
+    totp_secret: Mapped[str | None] = mapped_column(String(255), default=None)  # see secretbox
     totp_on: Mapped[bool] = mapped_column(Boolean, default=False)
     totp_last_step: Mapped[int | None] = mapped_column(Integer, default=None)
     recovery_codes: Mapped[str | None] = mapped_column(Text, default=None)  # hashes only
+    sso_subject: Mapped[str | None] = mapped_column(String(255), default=None)  # migration 0017
 
 
 class RevokedSession(Base):

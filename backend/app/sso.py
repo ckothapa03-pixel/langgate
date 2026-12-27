@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
+from sqlalchemy import select, update
 from fastapi import APIRouter, Cookie, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
@@ -107,6 +108,8 @@ async def callback(request: Request, code: str = "", state: str = "",
         if claims["nonce"] != saved["nonce"]:
             raise ValueError("nonce does not match")
         username = username_from(claims)
+        # The provider's permanent ID. An email address can be given to someone else later.
+        subject = hashlib.sha256(f"{claims['iss']}|{claims['sub']}".encode()).hexdigest()
     except (jwt.PyJWTError, httpx.HTTPError, KeyError, ValueError) as exc:
         log.warning("Single sign-on failed: %s", type(exc).__name__)
         return failed
@@ -114,6 +117,16 @@ async def callback(request: Request, code: str = "", state: str = "",
         row = await db.get(Account, username)
     if not row or not row.active:
         log.warning("Single sign-on refused: no active account")
+        return failed
+    async with request.app.state.sessions() as db:
+        # The first sign-in links the account; the condition stops two people linking at once.
+        await db.execute(update(Account).where(Account.username == username,
+                                               Account.sso_subject.is_(None))
+                         .values(sso_subject=subject))
+        await db.commit()
+        linked = await db.scalar(select(Account.sso_subject).where(Account.username == username))
+    if linked != subject:
+        log.warning("Single sign-on refused: a different identity is linked to this account")
         return failed
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(STATE_COOKIE, path="/api/v1/auth/oidc")

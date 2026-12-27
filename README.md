@@ -91,6 +91,7 @@ Set `APP_ENV=production` and the API refuses to start until these are safe:
 | Setting | Needed |
 | --- | --- |
 | `JWT_SECRET_KEY` | 32 or more random characters |
+| `MFA_KEY` | 32 or more random characters; encrypts two-step login keys |
 | `COOKIE_SECURE` | `true`, with the app served over HTTPS |
 | `POSTGRES_PASSWORD` | your own, using letters and numbers (set it before the database is first created) |
 | `WEBHOOK_SECRET` | your own |
@@ -102,7 +103,7 @@ In production, nobody can approve a request they created; someone else has to. S
 `REQUIRE_SECOND_PERSON=true` to try this rule in development.
 
 No starter users are created, and it will not start while an active account still uses the
-starter password. This mode does not provide HTTPS, backups or real payment and shipping
+starter password. This mode does not provide HTTPS, off-machine backups or real payment and shipping
 integrations on its own; see below.
 
 ## Connecting your payment or shipping service
