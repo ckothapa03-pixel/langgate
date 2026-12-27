@@ -212,6 +212,6 @@ own services, run production mode over HTTPS and have someone independent review
 
 ## License
 
-[Apache License 2.0 with a No-Selling Condition](LICENSE). Copyright 2026 Chaithanya Kothapalli.
+[Apache License 2.0 with an Own-Product Condition](LICENSE). Copyright 2026 Chaithanya Kothapalli.
 
-You may use LangGate, including for clients and in businesses that make money, and charge for services such as setup, maintenance and support. You may not sell the software, or offer it as a paid hosted product, without written permission. Because of this condition, LangGate is source-available, not open source.
+You may use LangGate, including for clients, and charge for running, hosting, maintaining or supporting it, including by subscription. You may not sell it as your own software. If you charge for something built on it, tell your customers it is built on LangGate. This is custom wording, not a standard open source license.
