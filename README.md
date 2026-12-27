@@ -211,7 +211,4 @@ own services, run production mode over HTTPS and have someone independent review
 ([checklist](docs/OPERATIONS.md)).
 
 ## License
-
-[Apache License 2.0](LICENSE). Copyright 2026 Chaithanya Kothapalli.
-
-You may use, change, share and sell this software, including paid services built on it. You must include the license, keep the copyright and [NOTICE](NOTICE) attributions, and mark the files you change. The license does not grant rights to the LangGate name.
+[MIT](LICENSE)
