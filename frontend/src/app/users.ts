@@ -22,6 +22,7 @@ import { AuthService } from './auth.service';
           <th>Role</th>
           <th>Status</th>
           <th>New password</th>
+          <th>Two-step login</th>
         </tr>
         @for (u of users(); track u.username) {
           <tr>
@@ -44,6 +45,12 @@ import { AuthService } from './auth.service';
             <td>
               <input #pw type="password" [attr.aria-label]="'New password for ' + u.username" autocomplete="new-password" />
               <button (click)="update(u, { password: pw.value }); pw.value = ''">Reset</button>
+            </td>
+            <td>
+              {{ u.mfa ? 'On' : 'Off' }}
+              @if (u.mfa && !isMe(u)) {
+                <button (click)="update(u, { reset_mfa: true })">Reset two-step</button>
+              }
             </td>
           </tr>
         }
@@ -97,7 +104,7 @@ export class Users implements OnInit {
     });
   }
 
-  update(user: UserAccount, changes: { role?: string; active?: boolean; password?: string }) {
+  update(user: UserAccount, changes: { role?: string; active?: boolean; password?: string; reset_mfa?: boolean }) {
     this.clear();
     if (changes.password !== undefined && changes.password.length < 8) {
       this.error.set('A password needs at least 8 characters.');

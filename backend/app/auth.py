@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
-from . import audit, ratelimit
+from . import audit, mfa, ratelimit
 from .db import Account, RevokedSession, SessionToken
 
 # Random if unset: restarting the server then signs everyone out.
@@ -47,6 +47,11 @@ def count_attempt(key: tuple[str, ...], limit: int | None = None):
             raise HTTPException(429, "Too many attempts. Try again later.",
                                 headers={"Retry-After": str(wait)})
         _attempts[key] = [*times, now]
+
+
+def clear_attempts(key: tuple[str, ...]):
+    with _attempts_lock:
+        _attempts.pop(key, None)
 
 
 def hash_password(password: str, salt: bytes) -> bytes:
@@ -83,11 +88,24 @@ async def seed_starter_users(sessions):
 class User(BaseModel):
     username: str
     role: str
+    mfa: bool = False  # two-step login is on
+    mfa_needed: bool = False  # this role must turn it on before doing anything else
+
+
+MFA_ROLES = ("APPROVER", "FINANCE_APPROVER", "ADMIN")
+
+
+def user_of(row: Account) -> User:
+    # Imported here because settings imports this module.
+    from .settings import mfa_required
+    return User(username=row.username, role=row.role, mfa=bool(row.totp_on),
+                mfa_needed=mfa_required() and row.role in MFA_ROLES and not row.totp_on)
 
 
 class Login(BaseModel):
     username: str
     password: str
+    code: str = ""  # from the authenticator app, or a recovery code
 
 
 def make_token(username: str, kind: str, seconds: int, sid: str | None = None,
@@ -119,14 +137,14 @@ async def read_token(request: Request, token: str, kind: str) -> tuple[User, str
     if not row or not row.active or row.session_version != claims["ver"]:
         raise HTTPException(401, "This sign-in is no longer valid")
     # The role is read from the database each time, so a change applies at once.
-    return User(username=row.username, role=row.role), claims["sid"]
+    return user_of(row), claims["sid"]
 
 
 def seconds_left(token: str) -> float:
     return jwt.decode(token, SECRET, algorithms=["HS256"])["exp"] - time.time()
 
 
-def require(*roles: str):
+def require(*roles: str, before_mfa: bool = False):
     bearer = HTTPBearer(auto_error=False)
 
     async def dependency(request: Request,
@@ -138,6 +156,8 @@ def require(*roles: str):
         finance = user.role == "FINANCE_APPROVER" and "APPROVER" in roles
         if user.role not in roles and not finance:
             raise HTTPException(403, "Insufficient role")
+        if user.mfa_needed and not before_mfa:
+            raise HTTPException(403, "Set up two-step login first")
         request.state.role = user.role
         audit.actor_role.set(user.role)
         return user.username
@@ -178,12 +198,18 @@ async def login(body: Login, request: Request, response: Response):
     valid = await asyncio.to_thread(password_matches, body.password, row)
     if not valid or not row.active:
         raise HTTPException(401, "Wrong username or password")
+    # Asked only after the password is right. Wrong codes count towards the same limit.
+    if row.totp_on:
+        if not body.code:
+            raise HTTPException(401, "Enter the code from your authenticator app")
+        if not await mfa.use_code(request.app.state.sessions, row, body.code):
+            raise HTTPException(401, "That code is wrong or was already used")
     with _attempts_lock:
         _attempts.pop(key, None)  # a correct password starts the count again
         _attempts.pop(account_key, None)
     await ratelimit.forget(shared_key)
     await ratelimit.forget(shared_account_key)
-    return session(response, User(username=row.username, role=row.role), row.session_version)
+    return session(response, user_of(row), row.session_version)
 
 
 async def rotate(sessions, username: str, sid: str, used: str) -> str:

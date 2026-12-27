@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
 from . import llm, migrate, users
-from . import agents, execution, orders
+from . import agents, execution, orders, reports
 from .redact import redact
 from . import policies
 from .auth import require
@@ -169,6 +169,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.include_router(policies.router)
     app.include_router(execution.router)
     app.include_router(agents.router)
+    app.include_router(reports.router)
 
     async def check_order(tool_name: str, values: dict) -> dict | None:
         """Stops a request for an order that does not exist or was paid less."""

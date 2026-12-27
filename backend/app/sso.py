@@ -117,5 +117,5 @@ async def callback(request: Request, code: str = "", state: str = "",
         return failed
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(STATE_COOKIE, path="/api/v1/auth/oidc")
-    auth.session(response, auth.User(username=row.username, role=row.role), row.session_version)
+    auth.session(response, auth.user_of(row), row.session_version)
     return response

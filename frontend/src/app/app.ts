@@ -13,19 +13,23 @@ import { NewRequest } from './new-request';
 import { Password } from './password';
 import { QueueFilters } from './queue-filters';
 import { Policies } from './policies';
+import { Reports } from './reports';
 import { Resolve } from './resolve';
 import { Review } from './review';
 import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents],
+  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents, Reports],
   template: `
     @if (auth.user(); as user) {
     <div class="shell">
       <nav class="rail" aria-label="Main">
         <div class="brand"><span class="mark" aria-hidden="true"></span>LangGate</div>
         <button [class.on]="view() === 'queue'" (click)="view.set('queue')">Queue</button>
+        @if (auth.canDecide() || auth.canAudit()) {
+          <button [class.on]="view() === 'reports'" (click)="view.set('reports')">Reports</button>
+        }
         @if (auth.canAudit()) {
           <button [class.on]="view() === 'audit'" (click)="view.set('audit')">Audit log</button>
         }
@@ -37,7 +41,7 @@ import { Users } from './users';
         <div class="who">
           <b>{{ user.username }}</b>
           <small>{{ roleName(user.role) }}</small>
-          <button (click)="view.set('password')">Change password</button>
+          <button (click)="view.set('password')">Account security</button>
           <button (click)="signOut()">Sign out</button>
         </div>
       </nav>
@@ -47,7 +51,11 @@ import { Users } from './users';
           <p [class]="failed() ? 'alert' : 'message'" role="status">{{ message() }}</p>
         }
 
-        @if (view() === 'audit' && auth.canAudit()) {
+        @if (user.mfa_needed) {
+          <app-password />
+        } @else if (view() === 'reports' && (auth.canDecide() || auth.canAudit())) {
+          <app-reports />
+        } @else if (view() === 'audit' && auth.canAudit()) {
           <app-audit-log />
         } @else if (view() === 'password') {
           <app-password />
@@ -99,6 +107,9 @@ import { Users } from './users';
                   <small>
                     <span class="risk">{{ r.risk_level }}</span>
                     <span class="timer">{{ timeLeft(r) }}</span>
+                    @if (r.escalated_at) {
+                      <span class="late">escalated</span>
+                    }
                     @if (claimer(r); as who) {
                       <span>claimed by {{ who }}</span>
                     }
@@ -194,7 +205,7 @@ export class App {
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
   readonly failed = signal(false); // true shows the message in red
-  readonly view = signal<'queue' | 'audit' | 'users' | 'policies' | 'password' | 'agents'>('queue');
+  readonly view = signal<'queue' | 'audit' | 'users' | 'policies' | 'password' | 'agents' | 'reports'>('queue');
   private readonly now = signal(Date.now());
 
   private events = inject(EventsService);
@@ -211,7 +222,8 @@ export class App {
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
     effect((onCleanup) => {
-      if (this.username()) {
+      // Nothing to listen to until two-step login is set up.
+      if (this.username() && !this.auth.user()?.mfa_needed) {
         onCleanup(untracked(() => this.events.listen(() => this.refresh())));
       }
     });

@@ -3,7 +3,11 @@
     pip install pytest playwright && playwright install chromium
     pytest e2e
 """
+import base64
+import hashlib
+import hmac
 import os
+import struct
 import time
 from pathlib import Path
 
@@ -118,3 +122,45 @@ def test_an_order_that_does_not_exist_is_refused(browser):
     page.fill("input[name=amount]", "100")
     page.click("button:text-is('Send for approval')")
     expect(page.get_by_text("There is no order NO-SUCH-ORDER")).to_be_visible()
+
+
+def app_code(secret, offset=0):
+    """What the authenticator app would show (RFC 6238)."""
+    step = int(time.time() // 30) + offset
+    digest = hmac.new(base64.b32decode(secret), struct.pack(">Q", step), hashlib.sha1).digest()
+    start = digest[-1] & 0x0F
+    return f"{(struct.unpack('>I', digest[start:start + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def test_two_step_login_and_reports(browser):
+    page = signed_in(browser, "auditor")
+    page.click("button:text-is('Reports')")
+    expect(page.get_by_text("Typical time to decide")).to_be_visible()
+    assert accessibility_problems(page) == [], "reports"
+
+    page.click("button:text-is('Account security')")
+    two_step = page.locator("section", has_text="Two-step login")
+    two_step.locator("input[type=password]").fill(PASSWORD)
+    two_step.locator("button:text-is('Set up')").click()
+    secret = two_step.locator("pre").inner_text().strip()
+    two_step.locator("input[autocomplete=one-time-code]").fill(app_code(secret, -1))
+    two_step.locator("button:text-is('Turn on')").click()
+    expect(two_step.get_by_text("Save these recovery codes")).to_be_visible()
+    assert accessibility_problems(page) == [], "security"
+
+    fresh = browser.new_context().new_page()
+    fresh.goto(URL)
+    fresh.fill("input[autocomplete=username]", "auditor")
+    fresh.fill("input[type=password]", PASSWORD)
+    fresh.click("button:text-is('Sign in')")
+    expect(fresh.get_by_text("Enter the code from your authenticator app")).to_be_visible()
+    fresh.fill("input[autocomplete=one-time-code]", app_code(secret))
+    fresh.click("button:text-is('Sign in')")
+    expect(fresh.locator("button:text-is('Sign out')")).to_be_visible()
+
+    # Turned off again, so the other tests and a second run can sign in.
+    fresh.click("button:text-is('Account security')")
+    again = fresh.locator("section", has_text="Two-step login")
+    again.locator("input[type=password]").fill(PASSWORD)
+    again.locator("button:text-is('Turn off')").click()
+    expect(again.locator("button:text-is('Set up')")).to_be_visible()

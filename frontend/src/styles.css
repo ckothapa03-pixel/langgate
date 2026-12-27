@@ -136,3 +136,15 @@ tr.changed td { background: rgb(242 177 52 / 14%); }
 .order .out dd { color: var(--stop); }
 .key { display: block; margin-top: 0.4rem; overflow-wrap: anywhere; user-select: all; }
 .scroll { overflow-x: auto; }
+
+/* Reports */
+.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px 24px; margin: 0 0 8px; }
+.figures div { border-top: 1px solid var(--line); padding-top: 8px; }
+.figures dt { color: var(--muted); }
+.figures dd { margin: 0; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar-row { display: grid; grid-template-columns: 100px 1fr 40px; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.bar-row i { display: block; height: 10px; background: var(--amber); border-radius: 3px; }
+.bar-row span { color: var(--muted); }
+.late { color: var(--stop); font-weight: 600; }
+app-password section + section { margin-top: 18px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }

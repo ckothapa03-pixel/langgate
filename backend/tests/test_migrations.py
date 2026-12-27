@@ -41,6 +41,7 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     for table in ("policy_versions", "session_tokens", "notifications", "agent_keys", "agent_actions"):
         db.execute(f"DROP TABLE {table}")
     db.execute("ALTER TABLE hitl_requests DROP COLUMN policy_version")
+    db.execute("ALTER TABLE hitl_requests DROP COLUMN escalated_at")
     db.execute("DROP TABLE alembic_version")
     db.commit()
     db.close()

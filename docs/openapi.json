@@ -589,6 +589,140 @@
     ]
    }
   },
+  "/api/v1/users/me/mfa/setup": {
+   "post": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "Mfa Setup",
+    "description": "Step 1: get a key for the authenticator app. Nothing changes until it is confirmed.",
+    "operationId": "mfa_setup_api_v1_users_me_mfa_setup_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/users/me/mfa/enable": {
+   "post": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "Mfa Enable",
+    "description": "Step 2: prove the app works. Other sessions of this user are signed out.",
+    "operationId": "mfa_enable_api_v1_users_me_mfa_enable_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Code"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/users/me/mfa/disable": {
+   "post": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "Mfa Disable",
+    "operationId": "mfa_disable_api_v1_users_me_mfa_disable_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Proof"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
   "/api/v1/policies/{tool_name}/history": {
    "get": {
     "tags": [
@@ -1043,6 +1177,54 @@
       }
      }
     },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/reports": {
+   "get": {
+    "tags": [
+     "Reports"
+    ],
+    "summary": "Report",
+    "operationId": "report_api_v1_reports_get",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "days",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 366,
+       "minimum": 1,
+       "default": 30,
+       "title": "Days"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -1906,10 +2088,29 @@
        }
       ],
       "title": "Password"
+     },
+     "reset_mfa": {
+      "type": "boolean",
+      "title": "Reset Mfa",
+      "default": false
      }
     },
     "type": "object",
     "title": "Changes"
+   },
+   "Code": {
+    "properties": {
+     "code": {
+      "type": "string",
+      "maxLength": 32,
+      "title": "Code"
+     }
+    },
+    "type": "object",
+    "required": [
+     "code"
+    ],
+    "title": "Code"
    },
    "ComplaintPayload": {
     "properties": {
@@ -1988,6 +2189,11 @@
      "password": {
       "type": "string",
       "title": "Password"
+     },
+     "code": {
+      "type": "string",
+      "title": "Code",
+      "default": ""
      }
     },
     "type": "object",
@@ -2064,6 +2270,20 @@
      "new_password"
     ],
     "title": "PasswordChange"
+   },
+   "Proof": {
+    "properties": {
+     "password": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Password"
+     }
+    },
+    "type": "object",
+    "required": [
+     "password"
+    ],
+    "title": "Proof"
    },
    "ReplacementPayload": {
     "properties": {

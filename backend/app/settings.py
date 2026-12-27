@@ -21,6 +21,11 @@ def second_person_required() -> bool:
     return value == "true" if value else production()
 
 
+def mfa_required() -> bool:
+    """Approvers and admins must use two-step login."""
+    return os.getenv("REQUIRE_MFA", "").strip().lower() == "true"
+
+
 def cors_origins() -> list[str]:
     origins = [o.strip().rstrip("/") for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
     if "*" in origins:
@@ -34,6 +39,10 @@ def _stop(problems: list[str]):
 
 
 def check_environment():
+    # A single sign-on user has no LangGate password to set it up with.
+    if mfa_required() and os.getenv("OIDC_ISSUER"):
+        raise RuntimeError("Use REQUIRE_MFA or single sign-on, not both. "
+                           "With single sign-on, turn on two-step login at your provider.")
     if not production():
         return
     problems = []

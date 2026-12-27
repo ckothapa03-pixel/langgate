@@ -6,7 +6,7 @@ import { catchError, finalize, Observable, shareReplay, switchMap, tap, throwErr
 
 interface Session {
   access_token: string;
-  user: { username: string; role: string };
+  user: { username: string; role: string; mfa: boolean; mfa_needed: boolean };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -21,15 +21,27 @@ export class AuthService {
 
   readonly canAudit = computed(() => ['ADMIN', 'AUDITOR'].includes(this.user()?.role ?? ''));
 
-  login(username: string, password: string) {
+  login(username: string, password: string, code = '') {
     return this.http
-      .post<Session>('/api/v1/auth/login', { username, password })
+      .post<Session>('/api/v1/auth/login', { username, password, code })
       .pipe(tap((s) => this.save(s)));
   }
 
   changePassword(current_password: string, new_password: string) {
     return this.http
       .post<Session>('/api/v1/users/me/password', { current_password, new_password })
+      .pipe(tap((s) => this.save(s)));
+  }
+
+  enableMfa(code: string) {
+    return this.http
+      .post<Session & { recovery_codes: string[] }>('/api/v1/users/me/mfa/enable', { code })
+      .pipe(tap((s) => this.save(s)));
+  }
+
+  disableMfa(password: string) {
+    return this.http
+      .post<Session>('/api/v1/users/me/mfa/disable', { password })
       .pipe(tap((s) => this.save(s)));
   }
 

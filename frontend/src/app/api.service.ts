@@ -42,8 +42,22 @@ export interface HitlRequest {
   decision_reason: string | null;
   decided_by: string | null;
   sla_deadline: string;
+  escalated_at: string | null;
   claimed_by: string | null;
   claim_expires_at: number | null; // seconds since 1970
+}
+
+export interface Report {
+  created: number;
+  waiting_now: number;
+  escalated_now: number;
+  due_soon_now: number;
+  by_status: Record<string, number>;
+  median_decision_minutes: number | null;
+  rejected_percent: number | null;
+  approved_refunds: string;
+  reviewers: { username: string; decisions: number; median_minutes: number }[];
+  per_day: { day: string; created: number }[];
 }
 
 export interface OrderInfo {
@@ -105,6 +119,7 @@ export interface UserAccount {
   username: string;
   role: string;
   active: boolean;
+  mfa: boolean;
 }
 
 export interface PolicyRule {
@@ -129,6 +144,14 @@ export interface PolicyVersion {
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
+
+  report(days: number) {
+    return this.http.get<Report>('/api/v1/reports', { params: { days } });
+  }
+
+  mfaSetup(password: string) {
+    return this.http.post<{ secret: string; url: string }>('/api/v1/users/me/mfa/setup', { password });
+  }
 
   agents() {
     return this.http.get<Agent[]>('/api/v1/agents');
@@ -175,7 +198,7 @@ export class ApiService {
     return this.http.post('/api/v1/users', { username, password, role });
   }
 
-  updateUser(username: string, changes: { role?: string; active?: boolean; password?: string }) {
+  updateUser(username: string, changes: { role?: string; active?: boolean; password?: string; reset_mfa?: boolean }) {
     return this.http.patch(`/api/v1/users/${encodeURIComponent(username)}`, changes);
   }
 

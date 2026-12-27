@@ -1,0 +1,20 @@
+# Adds Prometheus and Alertmanager:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.monitoring.yml up -d
+# Alerts: http://localhost:9090/alerts
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus-alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+
+  # Sends the alerts on. Add your Slack or email receiver in alertmanager.yml.
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    volumes: ["./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["127.0.0.1:9093:9093"]
+
+volumes:
+  prometheus_data:

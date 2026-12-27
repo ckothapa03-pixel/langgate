@@ -6,7 +6,8 @@
 - [ ] Real payment or shipping service, and it rejects a repeated `Idempotency-Key`.
 - [ ] `ORDER_SERVICE_URL` points at your real order system.
 - [ ] Each agent has its own key, and unused keys are disabled.
-- [ ] `deploy/prometheus-alerts.yml` loaded into your monitoring.
+- [ ] Monitoring running, and `deploy/alertmanager.yml` sends alerts to a person.
+- [ ] Approvers and admins use two-step login (`REQUIRE_MFA=true`, or at your SSO provider).
 - [ ] Backups scheduled, copied off the machine, and one restore tried.
 - [ ] Second person rule confirmed with two real users.
 - [ ] Data owner has approved sending complaint text to the model provider.
@@ -47,6 +48,20 @@ set `ALLOW_REPEAT_ACTIONS=true` and enforce the refundable balance in your payme
 Alerts are stored in the database until delivered, with up to 8 tries over about 20
 minutes. A receiver can see the same alert twice, so treat `request_id` and `event` as its key.
 After the last try an error is logged.
+
+## Backups
+The `backup` container dumps the database daily into `backups/`, keeping 14 days
+(`BACKUP_KEEP_DAYS`). It shows as unhealthy in `docker compose ps` when the newest dump is
+older than 26 hours. Nothing copies the dumps off the machine; arrange that yourself.
+Restore with `tools/restore.ps1`. On Linux the files belong to root.
+
+A dump holds everything, including password hashes and the two-step login keys, so protect
+it like the database itself. The Kubernetes chart has no backup job.
+
+## Lost phone or recovery codes
+An admin chooses **Reset two-step** on the Users screen. If the only admin is locked out,
+clear it in the database:
+`UPDATE users SET totp_on=false, totp_secret=NULL, recovery_codes=NULL, totp_last_step=NULL WHERE username='admin';`
 
 ## Refund requests to your service
 `issue_refund` includes `refund_amount_minor`, the amount in paise as a whole number.

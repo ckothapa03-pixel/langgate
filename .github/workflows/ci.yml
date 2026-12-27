@@ -103,7 +103,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: docker compose -f deploy/docker-compose.yml up -d --build --wait --wait-timeout 300
+      - run: echo "COMPOSE_FILE=deploy/docker-compose.yml:deploy/docker-compose.monitoring.yml" >> "$GITHUB_ENV"
+      - run: docker compose up -d --build --wait --wait-timeout 300
       - run: python tools/smoke_test.py
+      - name: A backup was written and can be read
+        run: docker compose exec -T backup sh -c 'pg_restore --list "$(ls /backups/langgate-*.dump | tail -1)" | grep -q audit_logs'
+      - name: Prometheus reads the API and loaded the alert rules
+        run: |
+          timeout 90 sh -c 'until curl -sf localhost:9090/api/v1/targets | grep -q "\"health\":\"up\""; do sleep 3; done'
+          curl -sf localhost:9090/api/v1/rules | grep -q LangGateDown
+          curl -sf localhost:9093/-/ready
       - if: failure()
-        run: docker compose -f deploy/docker-compose.yml logs --tail 100
+        run: docker compose logs --tail 100

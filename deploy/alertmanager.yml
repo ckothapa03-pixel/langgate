@@ -1,0 +1,17 @@
+# As shipped, alerts are only listed on the Prometheus and Alertmanager pages.
+# To be told about them, give the "team" receiver a destination. Keep real
+# addresses and passwords out of Git. Example for email:
+#
+# receivers:
+#   - name: team
+#     email_configs:
+#       - to: you@your-company.com
+#         from: alerts@your-company.com
+#         smarthost: smtp.your-company.com:587
+#         auth_username: alerts@your-company.com
+#         auth_password_file: /etc/alertmanager/smtp_password
+route:
+  receiver: team
+  group_by: [alertname]
+receivers:
+  - name: team

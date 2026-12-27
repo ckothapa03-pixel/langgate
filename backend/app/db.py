@@ -46,6 +46,7 @@ class HITLRequest(Base):
     policy_version: Mapped[int | None] = mapped_column(Integer, default=None)  # migration 0013
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
     decided_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0002
+    escalated_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0016
 
 
 class Claim(Base):
@@ -163,6 +164,11 @@ class Account(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # Raised on password reset or disabling, which ends that user's sign-ins.
     session_version: Mapped[int] = mapped_column(Integer, default=1)
+    # Two-step login (migration 0016).
+    totp_secret: Mapped[str | None] = mapped_column(String(64), default=None)
+    totp_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    totp_last_step: Mapped[int | None] = mapped_column(Integer, default=None)
+    recovery_codes: Mapped[str | None] = mapped_column(Text, default=None)  # hashes only
 
 
 class RevokedSession(Base):

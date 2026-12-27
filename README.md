@@ -28,6 +28,10 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 
 ![User management](docs/screenshots/users.png)
 
+**Reports**
+
+![Reports](docs/screenshots/reports.png)
+
 ## Features
 **Approvals**
 - Refunds, replacement parts and service visits, created from a form or from a customer's
@@ -50,6 +54,10 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 **Running it**
 - Live queue updates, alerts by webhook, Teams or email, Jaeger traces and Prometheus metrics
 - PostgreSQL or SQLite with automatic migrations, backup and restore scripts
+- A second alert when a request has waited half its time limit
+- Reports: what is waiting, time to decide, rejections, approved refunds, each reviewer
+- Two-step login with an authenticator app and one-time recovery codes
+- A daily database backup in Docker, and optional Prometheus monitoring
 - Tests, security scans and browser accessibility checks in GitHub Actions
 
 ## First sign-in (development)
@@ -128,6 +136,14 @@ to check.
   Also give that agent a read-only database user.
 - Microsoft Teams alerts: set `TEAMS_WEBHOOK_URL`.
 
+## Two-step login, escalation and reports
+- **Two-step login:** *Account security* in the side menu. Save the recovery codes it shows.
+  An admin can reset it on the *Users* screen if someone loses their phone.
+  `REQUIRE_MFA=true` makes approvers and admins set it up (not together with single sign-on).
+- **Escalation:** after half the time limit, a second alert goes to your alert channels, for
+  every risk level. Change the share with `ESCALATE_AT` (`0` turns it off).
+- **Reports:** for approvers, admins and auditors, over 7, 30 or 90 days.
+
 ## Single sign-on and privacy
 
 - **SSO:** register a web app with your provider (Google, Microsoft Entra, Okta, Keycloak),
@@ -152,7 +168,11 @@ to check.
 ## Running it
 
 - **HTTPS:** add `-f deploy/docker-compose.https.yml` to the compose command.
-- **Backup:** `.\tools\backup.ps1`. **Restore:** `.\tools\restore.ps1 backups\<file>`.
+- **Daily backup:** Docker writes one into `backups/` and keeps 14 days. Copy that folder to
+  another machine as well.
+- **Monitoring:** add `-f deploy/docker-compose.monitoring.yml`, then open
+  http://localhost:9090/alerts. Set where alerts go in `deploy/alertmanager.yml`.
+- **Backup now:** `.\tools\backup.ps1`. **Restore:** `.\tools\restore.ps1 backups\<file>`.
   **Check a backup restores:** `.\tools\test_restore.ps1` (your data is not touched).
   Backups hold real data: keep them private and copy them to another machine.
 - **Health:** `/health` and `/ready` on port 8000. Set `LOG_FORMAT=json` for JSON logs.

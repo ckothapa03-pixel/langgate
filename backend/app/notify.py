@@ -93,10 +93,10 @@ def configured() -> list[str]:
     return channels
 
 
-async def alert(sessions, event: str, row):
+async def alert(sessions, event: str, row, every_level: bool = False):
     """Store the alert, then send it in the background. It survives a restart."""
     channels = configured()
-    if row.risk_level not in ALERT_LEVELS or not channels:
+    if not channels or (row.risk_level not in ALERT_LEVELS and not every_level):
         return
     payload = {"event": event, "request_id": row.id, "risk_level": row.risk_level,
                "text": f"LangGate {event} [{row.risk_level}]: {row.summary}"}  # "text" suits Slack

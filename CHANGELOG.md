@@ -10,6 +10,9 @@
 - An action service reply without a reference is no longer treated as success
 - A reused Idempotency-Key is refused unless it repeats the same decision
 - A request cannot be reopened twice at the same moment
+- Escalation alerts, a Reports screen and two-step login
+- Daily backup container, optional Prometheus and Alertmanager
+- CI builds and tests the Docker setup
 - An unsure AI answer is refused instead of becoming a refund
 - Decision, audit record and execution job are saved together before anything runs
 - UNKNOWN status when nobody confirmed an action; admins mark it done, not done, or retry

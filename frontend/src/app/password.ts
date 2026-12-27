@@ -1,5 +1,7 @@
-// Lets the signed-in user change their own password.
+// The signed-in user's own password and two-step login.
 import { Component, inject, signal } from '@angular/core';
+import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
+import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
 
 @Component({
@@ -29,10 +31,95 @@ import { AuthService } from './auth.service';
         <button type="submit">Save</button>
       </form>
     </section>
+
+    <section>
+      <h2>Two-step login</h2>
+      @if (auth.user()?.mfa_needed) {
+        <p class="error">Your role needs two-step login. Set it up to continue.</p>
+      }
+      @if (mfaError()) {
+        <p class="error">{{ mfaError() }}</p>
+      }
+      @if (codes().length) {
+        <p class="message">Two-step login is on. Save these recovery codes now; they are shown only once.</p>
+        <pre>{{ codes().join('\n') }}</pre>
+        <button (click)="codes.set([])">I have saved them</button>
+      } @else if (auth.user()?.mfa) {
+        <p>On. You are asked for a code from your authenticator app when you sign in.</p>
+        <form (submit)="turnOff($event, offPassword)">
+          <label>
+            <span>Password</span>
+            <input #offPassword type="password" autocomplete="current-password" />
+          </label>
+          <button type="submit">Turn off</button>
+        </form>
+      } @else if (secret()) {
+        <p>In your authenticator app, add an account and type this setup key:</p>
+        <pre>{{ secret() }}</pre>
+        <p><a [href]="url()">Open in an authenticator on this device</a></p>
+        <form (submit)="turnOn($event, firstCode)">
+          <label>
+            <span>Code from the app</span>
+            <input #firstCode type="text" inputmode="numeric" autocomplete="one-time-code" />
+          </label>
+          <button type="submit">Turn on</button>
+        </form>
+      } @else {
+        <p>Adds a code from an authenticator app (Google or Microsoft Authenticator, for example) to your sign-in.</p>
+        <form (submit)="start($event, onPassword)">
+          <label>
+            <span>Password</span>
+            <input #onPassword type="password" autocomplete="current-password" />
+          </label>
+          <button type="submit">Set up</button>
+        </form>
+      }
+    </section>
   `,
 })
 export class Password {
-  private auth = inject(AuthService);
+  readonly auth = inject(AuthService);
+  private api = inject(ApiService);
+  readonly secret = signal('');
+  private sanitizer = inject(DomSanitizer);
+  readonly url = signal<SafeUrl>('');
+  readonly codes = signal<string[]>([]);
+  readonly mfaError = signal('');
+
+  start(event: Event, password: HTMLInputElement) {
+    event.preventDefault();
+    this.mfaError.set('');
+    this.api.mfaSetup(password.value).subscribe({
+      next: (r) => {
+        this.secret.set(r.secret);
+        // Built by our server; Angular does not know the otpauth: scheme.
+        this.url.set(this.sanitizer.bypassSecurityTrustUrl(r.url));
+      },
+      error: (e) => this.mfaFailed(e),
+    });
+  }
+
+  turnOn(event: Event, code: HTMLInputElement) {
+    event.preventDefault();
+    this.mfaError.set('');
+    this.auth.enableMfa(code.value.trim()).subscribe({
+      next: (r) => {
+        this.secret.set('');
+        this.codes.set(r.recovery_codes);
+      },
+      error: (e) => this.mfaFailed(e),
+    });
+  }
+
+  turnOff(event: Event, password: HTMLInputElement) {
+    event.preventDefault();
+    this.mfaError.set('');
+    this.auth.disableMfa(password.value).subscribe({ error: (e) => this.mfaFailed(e) });
+  }
+
+  private mfaFailed(e: { error?: { detail?: unknown } }) {
+    this.mfaError.set(typeof e.error?.detail === 'string' ? e.error.detail : 'That did not work.');
+  }
   readonly message = signal('');
   readonly error = signal('');
 

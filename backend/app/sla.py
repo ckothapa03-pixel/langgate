@@ -77,6 +77,35 @@ async def warn(state, rows: list):
     state.warned = soon
 
 
+def needs_escalation(row: HITLRequest) -> bool:
+    """Waiting longer than a set share of its time limit (ESCALATE_AT, half by default)."""
+    share = float(os.getenv("ESCALATE_AT") or 0.5)
+    if row.escalated_at or not 0 < share < 1 or overdue(row):
+        return False
+    created = datetime.fromisoformat(row.created_at)
+    waited = (datetime.now(timezone.utc) - created).total_seconds()
+    return waited >= seconds_for(row.risk_level) * share
+
+
+async def escalate(state, row: HITLRequest):
+    # Only one API copy wins, and a request decided meanwhile is left alone.
+    # The version stays the same, so a reviewer's open form still works.
+    async with state.sessions() as db:
+        result = await db.execute(
+            update(HITLRequest)
+            .where(HITLRequest.id == row.id, HITLRequest.status == "PENDING",
+                   HITLRequest.escalated_at.is_(None))
+            .values(escalated_at=now_iso()))
+        await db.commit()
+    if result.rowcount != 1:
+        return
+    await audit.append(state.sessions, request_id=row.id, thread_id=row.thread_id,
+                       event_type="ESCALATED", actor_id="SYSTEM",
+                       reason="Still waiting for a decision")
+    await events.publish(state.broker, "REQUEST_UPDATED", row.id)
+    await notify.alert(state.sessions, "ESCALATED", row, every_level=True)
+
+
 async def sweep(state):
     async with state.sessions() as db:
         rows = (await db.scalars(
@@ -87,4 +116,9 @@ async def sweep(state):
                 await expire(state, row)
             except Exception:
                 log.exception("Could not expire request %s", row.id)
+        elif needs_escalation(row):
+            try:
+                await escalate(state, row)
+            except Exception:
+                log.exception("Could not escalate request %s", row.id)
     await warn(state, rows)

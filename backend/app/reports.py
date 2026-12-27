@@ -1,0 +1,62 @@
+"""Numbers about the approval queue, for the Reports screen."""
+import statistics
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import select
+
+from . import sla
+from .auth import require
+from .db import HITLRequest
+
+router = APIRouter(prefix="/api/v1/reports", tags=["Reports"])
+APPROVED = ("APPROVED", "EDITED")
+
+
+def minutes(row) -> float:
+    taken = datetime.fromisoformat(row.decided_at) - datetime.fromisoformat(row.created_at)
+    return taken.total_seconds() / 60
+
+
+def summarise(rows: list, waiting: list) -> dict:
+    """rows: requests created in the period. waiting: every request still pending."""
+    by_status = Counter(row.status for row in rows)
+    # Expiries are decided by the system, so they say nothing about how fast people are.
+    decided = [r for r in rows if r.decided_at and r.decided_by not in (None, "SYSTEM")]
+    approved = sum(by_status[s] for s in APPROVED)
+    answered = approved + by_status["REJECTED"]
+    value = sum((Decimal(str((r.final_args or {}).get("refund_amount") or 0))
+                 for r in rows if r.status in APPROVED), Decimal(0))
+    reviewers: dict[str, list] = {}
+    for row in decided:
+        reviewers.setdefault(row.decided_by, []).append(row)
+    days = Counter(row.created_at[:10] for row in rows)
+    return {
+        "created": len(rows),
+        "waiting_now": len(waiting),
+        "escalated_now": sum(1 for r in waiting if r.escalated_at),
+        "due_soon_now": sum(1 for r in waiting if sla.due_soon(r)),
+        "by_status": dict(by_status),
+        "median_decision_minutes":
+            round(statistics.median(map(minutes, decided)), 1) if decided else None,
+        "rejected_percent": round(100 * by_status["REJECTED"] / answered, 1) if answered else None,
+        "approved_refunds": f"{value:.2f}",
+        "reviewers": [{"username": name, "decisions": len(mine),
+                       "median_minutes": round(statistics.median(map(minutes, mine)), 1)}
+                      for name, mine in sorted(reviewers.items(), key=lambda i: -len(i[1]))],
+        "per_day": [{"day": day, "created": days[day]} for day in sorted(days)],
+    }
+
+
+@router.get("")
+async def report(request: Request, days: int = Query(30, ge=1, le=366),
+                 user: str = Depends(require("APPROVER", "ADMIN", "AUDITOR"))):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    async with request.app.state.sessions() as db:
+        rows = (await db.scalars(
+            select(HITLRequest).where(HITLRequest.created_at >= since))).all()
+        waiting = (await db.scalars(
+            select(HITLRequest).where(HITLRequest.status == "PENDING"))).all()
+    return {"days": days, **summarise(rows, waiting)}
