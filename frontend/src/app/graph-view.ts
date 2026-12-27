@@ -37,7 +37,7 @@ export class GraphView {
   }
 
   isGate(id: string) {
-    return id.includes('approval');
+    return id.includes('gate');
   }
 
   // Plain words in place of the graph's internal step names.
@@ -45,6 +45,7 @@ export class GraphView {
     if (this.isGate(id)) return 'Approval gate';
     if (id.includes('start')) return 'Received';
     if (id.includes('end')) return 'Finished';
+    if (id === 'propose_refund') return 'Proposed';
     const words = id.replace(/_node$/, '').replace(/_/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);
   }

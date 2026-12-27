@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Float, Integer, Index, String, Text
+from sqlalchemy import JSON, Boolean, CheckConstraint, Float, ForeignKey, Integer, Index, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -15,7 +15,13 @@ class Base(DeclarativeBase):
 
 class HITLRequest(Base):
     __tablename__ = "hitl_requests"
-    __table_args__ = (Index("ix_hitl_requests_status_created", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_hitl_requests_status_created", "status", "created_at"),
+        CheckConstraint("status IN ('PENDING','RESUMING','APPROVED','EDITED','REJECTED',"
+                        "'EXPIRED','FAILED','UNKNOWN')", name="ck_hitl_requests_status"),
+        CheckConstraint("risk_level IN ('LOW','MEDIUM','HIGH','CRITICAL')",
+                        name="ck_hitl_requests_risk"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     thread_id: Mapped[str] = mapped_column(String(128), index=True)
@@ -47,7 +53,8 @@ class Claim(Base):
 
     __tablename__ = "claims"
 
-    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    request_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("hitl_requests.id", name="fk_claims_request"), primary_key=True)
     claimed_by: Mapped[str] = mapped_column(String(128))
     expires_at: Mapped[float] = mapped_column(Float)
 
@@ -57,7 +64,8 @@ class ExecutionJob(Base):
 
     __tablename__ = "execution_jobs"
 
-    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    request_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("hitl_requests.id", name="fk_execution_jobs_request"), primary_key=True)
     decision: Mapped[str] = mapped_column(String(24))  # APPROVE, EDIT_AND_APPROVE or REJECT
     final_args: Mapped[dict] = mapped_column(JSON)
     reviewer: Mapped[str] = mapped_column(String(128))
@@ -73,7 +81,8 @@ class OrderLock(Base):
 
     tool_name: Mapped[str] = mapped_column(String(128), primary_key=True)
     order_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    request_id: Mapped[str] = mapped_column(String(36), index=True)
+    request_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("hitl_requests.id", name="fk_order_locks_request"), index=True)
 
 
 class Policy(Base):
@@ -118,6 +127,30 @@ class Notification(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_try: Mapped[float] = mapped_column(Float, default=0, index=True)
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+
+
+class AgentKey(Base):
+    """Another program that may send actions for approval (migration 0015)."""
+
+    __tablename__ = "agent_keys"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)  # never the key itself
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+
+
+class AgentAction(Base):
+    """The agent's own id for an action, so resending it never queues it twice."""
+
+    __tablename__ = "agent_actions"
+
+    agent: Mapped[str] = mapped_column(String(32), primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(128))
+    reported: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[float] = mapped_column(Float)
 
 
 class Account(Base):

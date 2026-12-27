@@ -23,5 +23,9 @@
 - Policy history, with the version recorded on each decision
 - Alerts are stored and retried, so a restart does not lose them
 - Queue loads more than 200 pending requests
+- Orders are looked up before queueing and again at approval; over-paid refunds are refused
+- Other agents can send actions for approval with their own keys (Agents screen, SDK client)
+- The database enforces valid states and references; bandit, Dependabot, alert rules and accessibility tests
+- Automated restore test, and tools/test_restore.ps1
 - New console design with a gate timeline and a New request form; demo buttons removed
 - Service visits accept any customer email domain

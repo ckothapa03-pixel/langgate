@@ -769,6 +769,302 @@
     }
    }
   },
+  "/api/v1/agents": {
+   "get": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "List Agents",
+    "operationId": "list_agents_api_v1_agents_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   },
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Create Agent",
+    "operationId": "create_agent_api_v1_agents_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewAgent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/agents/{name}/new-key": {
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Replace Key",
+    "operationId": "replace_key_api_v1_agents__name__new_key_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agents/{name}/disable": {
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Disable",
+    "operationId": "disable_api_v1_agents__name__disable_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agent/actions": {
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Submit",
+    "operationId": "submit_api_v1_agent_actions_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Submission"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/agent/actions/{external_id}": {
+   "get": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Status",
+    "operationId": "status_api_v1_agent_actions__external_id__get",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "external_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "External Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agent/actions/{external_id}/done": {
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Report",
+    "description": "What happened when the agent carried out an approved action. Accepted once.",
+    "operationId": "report_api_v1_agent_actions__external_id__done_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "external_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "External Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Report"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/workflows/warranty_refund_v1/runs": {
    "post": {
     "summary": "Start Run",
@@ -1701,6 +1997,20 @@
     ],
     "title": "Login"
    },
+   "NewAgent": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{2,30}$",
+      "title": "Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "NewAgent"
+   },
    "NewUser": {
     "properties": {
      "username": {
@@ -1787,6 +2097,25 @@
      "part_name"
     ],
     "title": "ReplacementPayload"
+   },
+   "Report": {
+    "properties": {
+     "succeeded": {
+      "type": "boolean",
+      "title": "Succeeded"
+     },
+     "reference": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Reference",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "succeeded"
+    ],
+    "title": "Report"
    },
    "Resolution": {
     "properties": {
@@ -1915,6 +2244,64 @@
      "proposed_amount"
     ],
     "title": "RunPayload"
+   },
+   "Submission": {
+    "properties": {
+     "external_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+      "title": "External Id"
+     },
+     "tool_name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,40}$",
+      "title": "Tool Name"
+     },
+     "summary": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 3,
+      "title": "Summary"
+     },
+     "args": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Args"
+     },
+     "editable_fields": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 20,
+      "title": "Editable Fields"
+     },
+     "risk_level": {
+      "type": "string",
+      "enum": [
+       "LOW",
+       "MEDIUM",
+       "HIGH",
+       "CRITICAL"
+      ],
+      "title": "Risk Level",
+      "default": "HIGH"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 1000,
+      "title": "Reason",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "external_id",
+     "tool_name",
+     "summary",
+     "args"
+    ],
+    "title": "Submission"
    },
    "ValidationError": {
     "properties": {

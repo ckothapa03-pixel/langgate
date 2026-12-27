@@ -5,12 +5,14 @@
 """
 import os
 import time
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
 URL = os.getenv("LANGGATE_URL", "http://localhost:4200")
 PASSWORD = os.getenv("STARTER_PASSWORD", "langgate-dev")
+AXE = Path(__file__).parent.parent / "frontend" / "node_modules" / "axe-core" / "axe.min.js"
 
 
 @pytest.fixture(scope="module")
@@ -66,3 +68,53 @@ def test_an_operator_cannot_approve(browser):
     create_refund(page, "E2E-1002")
     page.locator("button.item", has_text="MEDIUM").first.click()  # a pending one
     expect(page.get_by_text("Your role can view requests")).to_be_visible()
+
+
+def accessibility_problems(page):
+    """Serious problems found by axe: contrast, missing labels, keyboard traps and the like."""
+    page.add_script_tag(path=str(AXE))
+    page.wait_for_timeout(300)  # let colours settle
+    return page.evaluate("""async () => (await axe.run()).violations
+        .filter(v => ['serious', 'critical'].includes(v.impact))
+        .map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).slice(0, 3).join(', ')}`)""")
+
+
+def test_no_serious_accessibility_problems(browser):
+    page = browser.new_context().new_page()
+    page.goto(URL)
+    assert accessibility_problems(page) == [], "sign-in"
+    page = signed_in(browser, "admin")
+    create_refund(page, "E2E-1003")
+    page.locator("button.item", has_text="E2E-1003").first.click()
+    expect(page.locator("app-review form")).to_be_visible()
+    assert accessibility_problems(page) == [], "review"
+    page.click("button:text-is('New request')")
+    assert accessibility_problems(page) == [], "new request"
+    for screen in ("Audit log", "Users", "Policies", "Agents"):
+        page.click(f"button:text-is('{screen}')")
+        page.wait_for_timeout(500)
+        assert accessibility_problems(page) == [], screen
+
+
+def test_an_admin_creates_and_disables_an_agent_key(browser):
+    page = signed_in(browser, "admin")
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.click("button:text-is('Agents')")
+    name = f"bot-{int(time.time())}"
+    page.fill("input[name=agent]", name)
+    page.click("button:text-is('Create key')")
+    expect(page.locator("code.key")).to_contain_text("lg_")
+    row = page.locator("tr", has_text=name)
+    row.locator("button:text-is('Disable')").click()
+    expect(row).to_contain_text("Disabled")
+
+
+def test_an_order_that_does_not_exist_is_refused(browser):
+    if not os.getenv("ORDER_SERVICE_URL"):
+        pytest.skip("the API is running without an order service")
+    page = signed_in(browser, "operator")
+    page.click("button:text-is('New request')")
+    page.fill("input[name=order]", "NO-SUCH-ORDER")
+    page.fill("input[name=amount]", "100")
+    page.click("button:text-is('Send for approval')")
+    expect(page.get_by_text("There is no order NO-SUCH-ORDER")).to_be_visible()

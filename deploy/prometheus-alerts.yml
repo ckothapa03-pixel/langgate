@@ -1,0 +1,24 @@
+# Load into Prometheus, which should scrape the API's /metrics.
+groups:
+  - name: langgate
+    rules:
+      - alert: LangGateOutcomeUnknown
+        expr: langgate_requests{status="UNKNOWN"} > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: An approved action was not confirmed. Check the payment or shipping service.
+      - alert: LangGateHighRiskWaiting
+        expr: sum(langgate_queue_depth{risk_level=~"CRITICAL|HIGH"}) > 0
+        for: 30m
+        labels: { severity: warning }
+        annotations: { summary: High-risk requests have been waiting for 30 minutes. }
+      - alert: LangGateRequestsExpiring
+        expr: increase(langgate_sla_breaches_total[1h]) > 0
+        labels: { severity: warning }
+        annotations: { summary: Requests expired because nobody decided in time. }
+      - alert: LangGateDown
+        expr: up{job="langgate"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: The LangGate API cannot be reached. }

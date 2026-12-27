@@ -57,6 +57,29 @@ On first start, when there are no users, LangGate creates `operator`, `approver`
 and `auditor` with the password `langgate-dev` (set `STARTER_PASSWORD` before the first
 start to use another). For real use, run production mode below.
 
+## Orders
+Docker looks every order up in a stand-in service before it is queued, and again when it is
+approved. It knows only these made-up orders (add more in `tools/orders.json`):
+
+| Order | Paid (INR) | Warranty |
+|---|---|---|
+| CSO-98421 | 1200 | valid |
+| CSO-20114 | 800 | valid |
+| CSO-31877 | 450 | valid |
+| CSO-40562 | 52000 | valid |
+| CSO-55555 | 6500 | ended |
+| CSO-77001 | 38000 | valid |
+
+For real use set `ORDER_SERVICE_URL` to your order system (see `backend/app/orders.py`).
+
+## Agents that run somewhere else
+An admin creates a key under **Agents**. The agent sends actions, waits for the decision and
+carries them out itself; see `sdk/README.md` and `tools/example_agent.py`.
+
+## Backups
+`.\tools\backup.ps1` saves the database, `.\tools\restore.ps1 <file>` replaces it, and
+`.\tools\test_restore.ps1` proves a backup restores without touching your data.
+
 ## Production mode
 
 Set `APP_ENV=production` and the API refuses to start until these are safe:

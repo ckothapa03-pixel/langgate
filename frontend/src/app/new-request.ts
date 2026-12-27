@@ -81,7 +81,9 @@ export class NewRequest {
       next: () => this.created.emit(),
       error: (e: HttpErrorResponse) => {
         const detail = e.error?.detail;
-        this.error.set(typeof detail === 'string' ? detail : 'Check the details and try again.');
+        // Rule and order checks answer with a list of { field, error }.
+        const rules = Array.isArray(detail) ? detail.map((d) => d.error).filter(Boolean).join('. ') : '';
+        this.error.set(typeof detail === 'string' ? detail : rules || 'Check the details and try again.');
         this.busy.set(false);
       },
     });

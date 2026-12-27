@@ -1,0 +1,231 @@
+"""Other agents send their actions here for approval.
+
+An agent signs in with a key an admin created. It can submit actions and read their
+decisions, and nothing else: it can never approve. LangGate records the decision and the
+agent carries the action out itself.
+"""
+import hashlib
+import math
+import re
+import secrets
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
+
+from . import audit
+from .auth import require
+from .db import AgentAction, AgentKey, HITLRequest
+
+MAX_PENDING = 100  # per agent, so a runaway agent cannot bury the queue
+FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
+router = APIRouter(prefix="/api/v1", tags=["Agents"])
+bearer = HTTPBearer(auto_error=False)
+
+
+class NewAgent(BaseModel):
+    name: str = Field(pattern=r"^[a-z][a-z0-9_-]{2,30}$")
+
+
+class Submission(BaseModel):
+    external_id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")  # the agent's own id; safe to resend
+    tool_name: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
+    summary: str = Field(min_length=3, max_length=200)
+    args: dict
+    editable_fields: list[str] = Field(default_factory=list, max_length=20)
+    risk_level: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = "HIGH"
+    reason: str = Field(default="", max_length=1000)
+
+
+class Report(BaseModel):
+    succeeded: bool
+    reference: str = Field(default="", max_length=128)
+
+
+def schema_for(args: dict) -> dict:
+    """Built from the values, so no schema supplied by an agent is ever evaluated."""
+    if not 1 <= len(args) <= 20:
+        raise HTTPException(422, "Send between 1 and 20 values in args")
+    properties = {}
+    for name, value in args.items():
+        if not FIELD_NAME.fullmatch(name):
+            raise HTTPException(422, f"Invalid field name: {name[:40]}")
+        if isinstance(value, bool):
+            kind = {"type": "boolean"}
+        elif isinstance(value, (int, float)) and math.isfinite(value):
+            kind = {"type": "number"}
+        elif isinstance(value, str) and len(value) <= 500:
+            kind = {"type": "string", "maxLength": 500}
+        elif (isinstance(value, list) and len(value) <= 20
+              and all(isinstance(x, str) and len(x) <= 200 for x in value)):
+            kind = {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 20}
+        else:
+            raise HTTPException(422, f"{name}: use text, a number, true/false or a list of text")
+        properties[name] = {**kind, "title": name.replace("_", " ").title()}
+    return {"type": "object", "properties": properties, "required": list(args),
+            "additionalProperties": False}
+
+
+def new_key() -> tuple[str, str]:
+    key = "lg_" + secrets.token_urlsafe(32)
+    return key, hashlib.sha256(key.encode()).hexdigest()
+
+
+async def agent_auth(request: Request,
+                     creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
+    if creds:
+        digest = hashlib.sha256(creds.credentials.encode()).hexdigest()
+        async with request.app.state.sessions() as db:
+            row = await db.scalar(select(AgentKey).where(AgentKey.key_hash == digest,
+                                                         AgentKey.active))
+        if row:
+            return row.name
+    raise HTTPException(401, "Unknown or disabled agent key")
+
+
+async def record(request: Request, event: str, admin: str, name: str):
+    await audit.append(request.app.state.sessions, request_id=name, thread_id="agents",
+                       event_type=event, actor_id=admin)
+
+
+@router.get("/agents")
+async def list_agents(request: Request, admin: str = Depends(require("ADMIN"))):
+    async with request.app.state.sessions() as db:
+        return [{"name": a.name, "active": a.active, "created_by": a.created_by,
+                 "created_at": a.created_at}
+                for a in await db.scalars(select(AgentKey).order_by(AgentKey.name))]
+
+
+@router.post("/agents", status_code=201)
+async def create_agent(body: NewAgent, request: Request, admin: str = Depends(require("ADMIN"))):
+    key, digest = new_key()
+    async with request.app.state.sessions() as db:
+        db.add(AgentKey(name=body.name, key_hash=digest, created_by=admin))
+        try:
+            await db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "An agent with that name already exists")
+    await record(request, "AGENT_CREATED", admin, body.name)
+    return {"name": body.name, "key": key}  # shown once; only its hash is stored
+
+
+async def change(request: Request, name: str, values: dict):
+    async with request.app.state.sessions() as db:
+        result = await db.execute(update(AgentKey).where(AgentKey.name == name).values(**values))
+        await db.commit()
+    if result.rowcount != 1:
+        raise HTTPException(404, "Agent not found")
+
+
+@router.post("/agents/{name}/new-key")
+async def replace_key(name: str, request: Request, admin: str = Depends(require("ADMIN"))):
+    key, digest = new_key()
+    await change(request, name, {"key_hash": digest, "active": True})
+    await record(request, "AGENT_KEY_REPLACED", admin, name)
+    return {"name": name, "key": key}
+
+
+@router.post("/agents/{name}/disable", status_code=204)
+async def disable(name: str, request: Request, admin: str = Depends(require("ADMIN"))):
+    await change(request, name, {"active": False})
+    await record(request, "AGENT_DISABLED", admin, name)
+
+
+async def latest(db, thread_id: str) -> HITLRequest | None:
+    return await db.scalar(select(HITLRequest).where(HITLRequest.thread_id == thread_id)
+                           .order_by(HITLRequest.created_at.desc()).limit(1))
+
+
+@router.post("/agent/actions", status_code=201)
+async def submit(body: Submission, request: Request, response: Response,
+                 agent: str = Depends(agent_auth)):
+    sessions = request.app.state.sessions
+    schema = schema_for(body.args)
+    if set(body.editable_fields) - set(body.args):
+        raise HTTPException(422, "editable_fields must be names from args")
+    tool = f"{agent}.{body.tool_name}"
+    thread_id = f"agt_{secrets.token_hex(8)}"
+    mine = (AgentAction.agent == agent, AgentAction.external_id == body.external_id)
+
+    async with sessions() as db:
+        pending = await db.scalar(select(func.count()).select_from(HITLRequest).where(
+            HITLRequest.created_by == f"agent:{agent}", HITLRequest.status == "PENDING"))
+        known = await db.scalar(select(AgentAction).where(*mine))
+        if known:
+            row = await latest(db, known.thread_id)
+            if row:
+                if (row.tool_name, row.proposed_args) != (tool, body.args):
+                    raise HTTPException(409, "This external_id was used for a different action")
+                response.status_code = 200
+                return {"external_id": body.external_id, "request_id": row.id, "status": row.status}
+            if time.time() - known.created_at < 60:
+                raise HTTPException(409, "This action is still being created")
+            await db.execute(delete(AgentAction).where(*mine))  # left behind by a crash
+        if pending >= MAX_PENDING:
+            raise HTTPException(429, "Too many actions are already waiting")
+        db.add(AgentAction(agent=agent, external_id=body.external_id, thread_id=thread_id,
+                           created_at=time.time()))
+        try:
+            await db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "This action is still being created")
+
+    external = {"tool_name": tool, "summary": f"{agent}: {body.summary}", "args": body.args,
+                "schema": schema, "editable_fields": body.editable_fields,
+                "risk_level": body.risk_level, "agent": agent, "reason": body.reason}
+    try:
+        made = await request.app.state.create_run(request, thread_id, {"external": external},
+                                                  f"agent:{agent}")
+    except Exception:
+        async with sessions() as db:
+            await db.execute(delete(AgentAction).where(*mine))
+            await db.commit()
+        raise
+    return {"external_id": body.external_id, "request_id": made["request_id"],
+            "status": made["status"]}
+
+
+async def find(request: Request, agent: str, external_id: str) -> tuple[AgentAction, HITLRequest]:
+    async with request.app.state.sessions() as db:
+        action = await db.get(AgentAction, (agent, external_id))
+        row = await latest(db, action.thread_id) if action else None
+    if not row:
+        raise HTTPException(404, "No such action")
+    return action, row
+
+
+@router.get("/agent/actions/{external_id}")
+async def status(external_id: str, request: Request, agent: str = Depends(agent_auth)):
+    _, row = await find(request, agent, external_id)
+    approved = row.status in ("APPROVED", "EDITED")
+    return {"external_id": external_id, "request_id": row.id,
+            "status": "PENDING" if row.status == "RESUMING" else row.status,
+            # Only approved values are handed back, so there is nothing to run by mistake.
+            "args": row.final_args if approved else None,
+            "reason": row.decision_reason}
+
+
+@router.post("/agent/actions/{external_id}/done")
+async def report(external_id: str, body: Report, request: Request,
+                 agent: str = Depends(agent_auth)):
+    """What happened when the agent carried out an approved action. Accepted once."""
+    action, row = await find(request, agent, external_id)
+    if row.status not in ("APPROVED", "EDITED"):
+        raise HTTPException(409, "This action is not approved")
+    async with audit.transaction(request.app.state.sessions) as db:
+        result = await db.execute(
+            update(AgentAction)
+            .where(AgentAction.agent == agent, AgentAction.external_id == external_id,
+                   AgentAction.reported.is_(False))
+            .values(reported=True))
+        if result.rowcount != 1:
+            raise HTTPException(409, "The result was already reported")
+        await audit.add(db, request_id=row.id, thread_id=row.thread_id,
+                        event_type="AGENT_EXECUTED" if body.succeeded else "AGENT_FAILED",
+                        actor_id=f"agent:{agent}", reason=body.reference)
+        await db.commit()
+    return {"recorded": True}

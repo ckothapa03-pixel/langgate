@@ -31,8 +31,8 @@ def hook():
 def redact(text: str) -> str:
     for label, pattern in PATTERNS:
         text = re.sub(pattern, f"[{label} removed]", text)
-    extra = hook()
-    return extra(text) if extra else text
+    more = hook()
+    return more(text) if more else text
 
 
 class RedactLogs(logging.Filter):

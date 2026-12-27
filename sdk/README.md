@@ -18,3 +18,19 @@ if decision.action != "REJECT":
 ```
 
 LangGraph re-runs the whole node on resume, so put nothing with side effects before this call.
+
+## Agents that run somewhere else
+
+An admin creates a key under **Agents**. Then:
+
+```python
+from langgate_sdk import LangGateClient
+
+gate = LangGateClient("http://localhost:8000", key)   # keep the key in an environment variable
+gate.submit("ticket-881", "send_coupon", "Give a 200 INR coupon",
+            {"customer_id": "C-42", "amount": 200}, editable_fields=["amount"])
+result = gate.wait("ticket-881")
+if result["status"] in ("APPROVED", "EDITED"):
+    reference = send_coupon(**result["args"])         # your own code
+    gate.done("ticket-881", True, reference)
+```

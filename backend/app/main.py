@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
 from . import llm, migrate, users
-from . import execution
+from . import agents, execution, orders
 from .redact import redact
 from . import policies
 from .auth import require
@@ -168,8 +168,29 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.include_router(users.router)
     app.include_router(policies.router)
     app.include_router(execution.router)
+    app.include_router(agents.router)
+
+    async def check_order(tool_name: str, values: dict) -> dict | None:
+        """Stops a request for an order that does not exist or was paid less."""
+        if not orders.enabled():
+            return None
+        order_id = str(values.get("order_id", ""))
+        try:
+            order = await asyncio.to_thread(orders.lookup, order_id)
+        except orders.OrderServiceDown as exc:
+            raise HTTPException(503, str(exc))
+        errors = orders.problems(order, order_id, values)
+        if errors:
+            telemetry.counters["guardrail_blocks"] += 1
+            raise HTTPException(400, errors)
+        return order
 
     async def create_run(request: Request, thread_id: str, inputs: dict, user: str) -> dict:
+        if "external" not in inputs:
+            tool = ("schedule_visit" if inputs.get("visit") else
+                    "send_replacement" if inputs.get("part_name") else "issue_refund")
+            if order := await check_order(tool, inputs):
+                inputs = {**inputs, "order": order}
         graph, sessions = request.app.state.graph, request.app.state.sessions
         config = {"configurable": {"thread_id": thread_id}}
         with telemetry.span("workflow.start", thread_id, user=user):
@@ -192,6 +213,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         await events.publish(request.app.state.broker, "REQUEST_CREATED", row.id)
         await notify.alert(sessions, "REQUEST_CREATED", row)
         return {"thread_id": thread_id, "request_id": row.id, "status": row.status}
+
+    app.state.create_run = create_run
 
     @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
     async def start_run(body: RunPayload, request: Request,
@@ -370,6 +393,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             if errors:
                 telemetry.counters["guardrail_blocks"] += 1
                 raise HTTPException(400, errors)
+            if row.workflow_name != "external_action_v1":
+                await check_order(row.tool_name, final)  # it may have changed while waiting
             message = guardrails.role_needed(current, row.tool_name, final, request.state.role)
             if message:
                 raise HTTPException(403, message)

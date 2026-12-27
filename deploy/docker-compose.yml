@@ -28,7 +28,7 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-webhook-secret}
     volumes: ["../tools:/tools:ro"]
 
-  # Stand-in payment and shipping service. It moves no money.
+  # Stand-in order, payment and shipping service. It moves no money.
   actions:
     image: python:3.13-slim
     command: ["python", "-u", "/tools/action_service.py"]
@@ -53,6 +53,8 @@ services:
       # Approved actions are sent here. The default is the stand-in service above.
       ACTION_URL: ${ACTION_URL:-http://actions:9100}
       ACTION_SECRET: ${ACTION_SECRET:-local-action-secret}
+      # Orders are looked up here before anything is queued or approved.
+      ORDER_SERVICE_URL: ${ORDER_SERVICE_URL:-http://actions:9100}
       LOG_FORMAT: ${LOG_FORMAT:-}
       AI_REQUESTS_PER_10_MINUTES: ${AI_REQUESTS_PER_10_MINUTES:-}
       # Email alerts are off until SMTP_HOST and ALERT_EMAIL_TO are set.

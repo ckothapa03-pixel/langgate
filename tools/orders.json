@@ -1,0 +1,50 @@
+{
+ "CSO-98421": {
+  "customer": "Asha Rao",
+  "product": "Laptop 14 inch",
+  "amount_paid": 1200,
+  "currency": "INR",
+  "purchased_on": "2026-08-12",
+  "warranty_until": "2027-08-11"
+ },
+ "CSO-20114": {
+  "customer": "Ravi Kumar",
+  "product": "Wireless headset",
+  "amount_paid": 800,
+  "currency": "INR",
+  "purchased_on": "2026-10-02",
+  "warranty_until": "2027-10-01"
+ },
+ "CSO-31877": {
+  "customer": "Meena Iyer",
+  "product": "Keyboard and mouse",
+  "amount_paid": 450,
+  "currency": "INR",
+  "purchased_on": "2026-11-20",
+  "warranty_until": "2027-11-19"
+ },
+ "CSO-40562": {
+  "customer": "Imran Shaik",
+  "product": "Laptop 15 inch",
+  "amount_paid": 52000,
+  "currency": "INR",
+  "purchased_on": "2026-03-05",
+  "warranty_until": "2027-03-04"
+ },
+ "CSO-55555": {
+  "customer": "Divya Nair",
+  "product": "Printer",
+  "amount_paid": 6500,
+  "currency": "INR",
+  "purchased_on": "2024-01-15",
+  "warranty_until": "2025-01-14"
+ },
+ "CSO-77001": {
+  "customer": "Kiran Das",
+  "product": "Desktop PC",
+  "amount_paid": 38000,
+  "currency": "INR",
+  "purchased_on": "2026-06-30",
+  "warranty_until": "2029-06-29"
+ }
+}

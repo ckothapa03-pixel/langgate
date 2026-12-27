@@ -128,3 +128,11 @@ tr.changed td { background: rgb(242 177 52 / 14%); }
   app-audit-log section, app-users section { overflow-x: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .boom::after { transition: none; } }
+
+.order { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; margin: 0 0 1rem; padding: 0.75rem 1rem;
+  background: var(--raise); border-radius: 0.6rem; }
+.order dt { color: var(--muted); font-size: 0.8rem; }
+.order dd { margin: 0; font-weight: 600; }
+.order .out dd { color: var(--stop); }
+.key { display: block; margin-top: 0.4rem; overflow-wrap: anywhere; user-select: all; }
+.scroll { overflow-x: auto; }

@@ -31,12 +31,36 @@ export interface HitlRequest {
   };
   assigned_role: string | null;
   editable_fields: string[];
-  context_snapshot: { complaint?: string; ai_reason?: string };
+  context_snapshot: {
+    complaint?: string;
+    ai_reason?: string;
+    order?: OrderInfo;
+    agent?: string;
+    agent_reason?: string;
+  };
+  workflow_name: string;
   decision_reason: string | null;
   decided_by: string | null;
   sla_deadline: string;
   claimed_by: string | null;
   claim_expires_at: number | null; // seconds since 1970
+}
+
+export interface OrderInfo {
+  customer?: string;
+  product?: string;
+  amount_paid: number;
+  currency: string;
+  purchased_on?: string;
+  warranty_until?: string;
+  in_warranty?: boolean;
+}
+
+export interface Agent {
+  name: string;
+  active: boolean;
+  created_by: string;
+  created_at: string;
 }
 
 export interface AuditEvent {
@@ -105,6 +129,22 @@ export interface PolicyVersion {
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
+
+  agents() {
+    return this.http.get<Agent[]>('/api/v1/agents');
+  }
+
+  createAgent(name: string) {
+    return this.http.post<{ key: string }>('/api/v1/agents', { name });
+  }
+
+  newAgentKey(name: string) {
+    return this.http.post<{ key: string }>(`/api/v1/agents/${encodeURIComponent(name)}/new-key`, {});
+  }
+
+  disableAgent(name: string) {
+    return this.http.post(`/api/v1/agents/${encodeURIComponent(name)}/disable`, {});
+  }
 
   unknown() {
     const params = { status: 'UNKNOWN', limit: 200 };

@@ -18,6 +18,31 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
       }
     </p>
 
+    @if (request().context_snapshot.order; as order) {
+      <dl class="order" aria-label="Order details">
+        @if (order.customer) {
+          <div><dt>Customer</dt><dd>{{ order.customer }}</dd></div>
+        }
+        @if (order.product) {
+          <div><dt>Product</dt><dd>{{ order.product }}</dd></div>
+        }
+        <div><dt>Paid</dt><dd>{{ order.currency }} {{ order.amount_paid.toFixed(2) }}</dd></div>
+        @if (order.warranty_until) {
+          <div [class.out]="!order.in_warranty">
+            <dt>Warranty</dt>
+            <dd>{{ order.in_warranty ? 'Valid until' : 'Ended on' }} {{ order.warranty_until }}</dd>
+          </div>
+        }
+      </dl>
+    } @else if (request().context_snapshot.agent) {
+      <p class="why">
+        <b>Sent by {{ request().context_snapshot.agent }}.</b>
+        {{ request().context_snapshot.agent_reason }}
+      </p>
+    } @else {
+      <p class="why">This order was not checked: no order system is connected.</p>
+    }
+
     @if (request().context_snapshot.complaint; as complaint) {
       <blockquote>{{ complaint }}</blockquote>
       <p class="why"><b>Why the assistant proposed this.</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>

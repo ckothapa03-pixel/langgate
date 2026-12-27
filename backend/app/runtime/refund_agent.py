@@ -4,10 +4,11 @@ from typing import Literal, TypedDict
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
 from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field
 
-from langgate_sdk import hitl_gate
+from langgate_sdk import HITLDecision, HITLInterruptPayload, hitl_gate
 
 from .. import actions
 
@@ -57,6 +58,8 @@ class AgentState(TypedDict, total=False):
     part_name: str  # set for a replacement instead of a refund
     quantity: int
     visit: dict  # set for a service visit
+    order: dict  # what the order service said, when it is connected
+    external: dict  # an action sent by another agent
     status: str
     result_message: str
 
@@ -81,7 +84,7 @@ def approval_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
         summary=f"Issue {args.currency} {args.refund_amount:.2f} refund for {args.order_id}",
         editable_fields=["refund_amount", "notify_customer"],
         context_snapshot={"order_id": args.order_id,
-                          **{k: state[k] for k in ("complaint", "ai_reason") if state.get(k)}},
+                          **{k: state[k] for k in ("complaint", "ai_reason", "order") if state.get(k)}},
     )
     if decision.action == "REJECT":
         return {"status": "REJECTED", "result_message": decision.reason}
@@ -112,7 +115,7 @@ def replacement_gate_node(state: AgentState, config: RunnableConfig) -> AgentSta
         summary=f"Send {args.quantity} x {args.part_name} for {args.order_id}",
         editable_fields=["part_name", "quantity", "express_shipping"],
         context_snapshot={"order_id": args.order_id,
-                          **{k: state[k] for k in ("complaint", "ai_reason") if state.get(k)}},
+                          **{k: state[k] for k in ("complaint", "ai_reason", "order") if state.get(k)}},
     )
     if decision.action == "REJECT":
         return {"status": "REJECTED", "result_message": decision.reason}
@@ -136,7 +139,8 @@ def visit_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
         risk_level="MEDIUM",
         summary=f"Schedule a service visit on {args.visit_date} for {args.order_id}",
         editable_fields=["visit_date", "contact", "parts", "onsite"],
-        context_snapshot={"order_id": args.order_id},
+        context_snapshot={"order_id": args.order_id,
+                          **({"order": state["order"]} if state.get("order") else {})},
     )
     if decision.action == "REJECT":
         return {"status": "REJECTED", "result_message": decision.reason}
@@ -150,7 +154,25 @@ def visit_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
                                   + (f" (ref {reference})" if reference else "")}
 
 
+def external_gate_node(state: AgentState) -> AgentState:
+    """For another agent's action: only record the decision. The agent carries it out."""
+    sent = state["external"]
+    payload = HITLInterruptPayload(
+        workflow_name="external_action_v1", node_name="external_gate_node",
+        tool_name=sent["tool_name"], risk_level=sent["risk_level"], summary=sent["summary"],
+        proposed_args=sent["args"], args_json_schema=sent["schema"],
+        editable_fields=sent["editable_fields"],
+        context_snapshot={"agent": sent["agent"], "agent_reason": sent["reason"]})
+    decision = HITLDecision.model_validate(interrupt(payload.model_dump(mode="json")))
+    if decision.action == "REJECT":
+        return {"status": "REJECTED", "result_message": decision.reason}
+    return {"status": "COMPLETED",
+            "result_message": f"Approved. {sent['agent']} can now carry it out."}
+
+
 def which_gate(state: AgentState) -> str:
+    if state.get("external"):
+        return "external_gate_node"
     if state.get("visit"):
         return "visit_gate_node"
     return "replacement_gate_node" if state.get("part_name") else "approval_gate_node"
@@ -163,9 +185,12 @@ def build_refund_graph(checkpointer):
     g.add_edge(START, "propose_refund")
     g.add_node("replacement_gate_node", replacement_gate_node)
     g.add_conditional_edges("propose_refund", which_gate,
-                            ["approval_gate_node", "replacement_gate_node", "visit_gate_node"])
+                            ["approval_gate_node", "replacement_gate_node", "visit_gate_node",
+                             "external_gate_node"])
     g.add_edge("approval_gate_node", END)
     g.add_edge("replacement_gate_node", END)
     g.add_node("visit_gate_node", visit_gate_node)
     g.add_edge("visit_gate_node", END)
+    g.add_node("external_gate_node", external_gate_node)
+    g.add_edge("external_gate_node", END)
     return g.compile(checkpointer=checkpointer)

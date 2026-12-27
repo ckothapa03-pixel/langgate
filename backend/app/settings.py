@@ -51,6 +51,8 @@ def check_environment():
     action_url = os.getenv("ACTION_URL", "")
     if not action_url or action_url == "http://actions:9100":
         problems.append("Set ACTION_URL to your real payment and shipping service.")
+    if os.getenv("ORDER_SERVICE_URL", "") in ("", "http://actions:9100"):
+        problems.append("Set ORDER_SERVICE_URL to your real order system.")
     secret = os.getenv("ACTION_SECRET", "")
     if len(secret) < 32 or secret == "local-action-secret":
         problems.append("Set ACTION_SECRET to at least 32 random characters.")

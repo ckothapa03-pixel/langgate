@@ -1,18 +1,31 @@
 """Races that only a real database can show. Runs when TEST_DATABASE_URL is set."""
 import asyncio
 import os
+import shutil
+import subprocess
 import uuid
 from contextlib import nullcontext
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 from app import audit
 from app.main import create_app
-from test_api import ADMIN, APPROVER
+from test_api import ADMIN, APPROVER, decide, start
 
 URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
+
+
+def reset(url):
+    """An empty database, as after losing the server."""
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    engine.dispose()
 
 
 def test_two_api_copies_cannot_refund_one_order_twice(tmp_path, monkeypatch):
@@ -44,3 +57,28 @@ def test_two_api_copies_cannot_refund_one_order_twice(tmp_path, monkeypatch):
                 assert check.json()["valid"]
 
     asyncio.run(scenario())
+
+
+@pytest.mark.skipif(not (shutil.which("pg_dump") and shutil.which("pg_restore")),
+                    reason="the PostgreSQL tools are not installed")
+def test_a_backup_restores_everything(tmp_path, monkeypatch):
+    """The same pg_dump and pg_restore steps as tools/backup.ps1 and tools/restore.ps1."""
+    monkeypatch.setenv("DATABASE_URL", URL)
+    monkeypatch.setattr(audit, "_lock", nullcontext())
+    reset(URL)
+    with TestClient(create_app(str(tmp_path))) as c:
+        rid = start(c)
+        assert decide(c, rid, "APPROVE").status_code == 200
+        before = c.get("/api/v1/audit-logs", headers=ADMIN).json()
+
+    plain = URL.replace("postgresql+psycopg://", "postgresql://")
+    dump = str(tmp_path / "langgate.dump")
+    subprocess.run(["pg_dump", "-Fc", "-f", dump, plain], check=True)
+    reset(URL)  # the data is gone
+    subprocess.run(["pg_restore", "-d", plain, "--clean", "--if-exists", "--single-transaction", dump],
+                   check=True)
+
+    with TestClient(create_app(str(tmp_path))) as c:
+        assert c.get(f"/api/v1/requests/{rid}", headers=ADMIN).json()["status"] == "APPROVED"
+        assert c.get("/api/v1/audit-logs", headers=ADMIN).json() == before
+        assert c.get("/api/v1/audit-logs/verify", headers=ADMIN).json()["valid"]

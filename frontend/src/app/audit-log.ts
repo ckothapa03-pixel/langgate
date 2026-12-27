@@ -9,9 +9,9 @@ import { ApiService, AuditEvent, Verification } from './api.service';
   template: `
     <section>
       <div class="toolbar">
-        <input #who type="text" placeholder="User" (change)="filter('actor_id', who.value)" />
-        <input #from type="date" title="From (UTC)" (change)="filter('from', from.value)" />
-        <input #to type="date" title="To (UTC)" (change)="filter('to', to.value)" />
+        <input #who type="text" placeholder="User" aria-label="User" (change)="filter('actor_id', who.value)" />
+        <input #from type="date" title="From (UTC)" aria-label="From date (UTC)" (change)="filter('from', from.value)" />
+        <input #to type="date" title="To (UTC)" aria-label="To date (UTC)" (change)="filter('to', to.value)" />
         <button (click)="load()">Refresh</button>
         <button (click)="verify()">Verify hash chain</button>
         <button (click)="download()">Export CSV</button>

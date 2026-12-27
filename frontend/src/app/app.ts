@@ -1,6 +1,7 @@
 // The page: side menu, the queue, and the request being reviewed.
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
+import { Agents } from './agents';
 import { ApiService, HitlRequest } from './api.service';
 import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
@@ -18,7 +19,7 @@ import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest],
+  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents],
   template: `
     @if (auth.user(); as user) {
     <div class="shell">
@@ -31,6 +32,7 @@ import { Users } from './users';
         @if (user.role === 'ADMIN') {
           <button [class.on]="view() === 'users'" (click)="view.set('users')">Users</button>
           <button [class.on]="view() === 'policies'" (click)="view.set('policies')">Policies</button>
+          <button [class.on]="view() === 'agents'" (click)="view.set('agents')">Agents</button>
         }
         <div class="who">
           <b>{{ user.username }}</b>
@@ -53,6 +55,8 @@ import { Users } from './users';
           <app-users />
         } @else if (view() === 'policies' && user.role === 'ADMIN') {
           <app-policies />
+        } @else if (view() === 'agents' && user.role === 'ADMIN') {
+          <app-agents />
         } @else {
           <header class="bar">
             <div>
@@ -190,7 +194,7 @@ export class App {
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
   readonly failed = signal(false); // true shows the message in red
-  readonly view = signal<'queue' | 'audit' | 'users' | 'policies' | 'password'>('queue');
+  readonly view = signal<'queue' | 'audit' | 'users' | 'policies' | 'password' | 'agents'>('queue');
   private readonly now = signal(Date.now());
 
   private events = inject(EventsService);

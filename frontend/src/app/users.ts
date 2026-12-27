@@ -27,7 +27,7 @@ import { AuthService } from './auth.service';
           <tr>
             <td>{{ u.username }}</td>
             <td>
-              <select #role [disabled]="isMe(u)" (change)="update(u, { role: role.value })">
+              <select #role [attr.aria-label]="'Role for ' + u.username" [disabled]="isMe(u)" (change)="update(u, { role: role.value })">
                 @for (name of roles; track name) {
                   <option [value]="name" [selected]="name === u.role">{{ name }}</option>
                 }
@@ -42,7 +42,7 @@ import { AuthService } from './auth.service';
               }
             </td>
             <td>
-              <input #pw type="password" autocomplete="new-password" />
+              <input #pw type="password" [attr.aria-label]="'New password for ' + u.username" autocomplete="new-password" />
               <button (click)="update(u, { password: pw.value }); pw.value = ''">Reset</button>
             </td>
           </tr>
@@ -51,9 +51,9 @@ import { AuthService } from './auth.service';
 
       <h2>Add a user</h2>
       <form class="toolbar" (submit)="add($event, name.value, secret.value, newRole.value)">
-        <input #name type="text" placeholder="username" autocomplete="off" />
-        <input #secret type="password" placeholder="password (8+)" autocomplete="new-password" />
-        <select #newRole>
+        <input #name type="text" aria-label="New username" placeholder="username" autocomplete="off" />
+        <input #secret type="password" aria-label="New user's password" placeholder="password (8+)" autocomplete="new-password" />
+        <select #newRole aria-label="New user's role">
           @for (option of roles; track option) {
             <option [value]="option">{{ option }}</option>
           }
