@@ -148,3 +148,9 @@ tr.changed td { background: rgb(242 177 52 / 14%); }
 .late { color: var(--stop); font-weight: 600; }
 app-password section + section { margin-top: 18px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.halt { padding: 12px 16px; border: 2px solid var(--stop); border-radius: 8px; background: rgb(240 113 103 / 16%); margin: 0 0 12px; }
+.halt b { color: var(--stop); }
+.stop-panel { margin-bottom: 16px; }
+.stop-panel .reject { margin-left: 0; }
+.execution.FAILED b { color: var(--stop); } .execution.UNKNOWN b, .execution.WAITING_FOR_AGENT b { color: var(--amber); } .execution.DONE b { color: var(--go); }

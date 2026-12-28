@@ -2,10 +2,11 @@
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
 import { Agents } from './agents';
-import { ApiService, HitlRequest } from './api.service';
+import { ApiService, EmergencyStop, HitlRequest } from './api.service';
 import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
 import { EventsService } from './events.service';
+import { executionLabel } from './execution-state';
 import { GraphView } from './graph-view';
 import { History } from './history';
 import { Login } from './login';
@@ -47,6 +48,14 @@ import { Users } from './users';
       </nav>
 
       <div class="work">
+        @if (stop(); as s) {
+          @if (s.enabled) {
+            <p class="halt" role="alert">
+              <b>Emergency stop is on.</b> Nothing can be approved or run.
+              Turned on by {{ s.changed_by }}: {{ s.reason }}
+            </p>
+          }
+        }
         @if (message()) {
           <p [class]="failed() ? 'alert' : 'message'" role="status">{{ message() }}</p>
         }
@@ -64,7 +73,7 @@ import { Users } from './users';
         } @else if (view() === 'policies' && user.role === 'ADMIN') {
           <app-policies />
         } @else if (view() === 'agents' && user.role === 'ADMIN') {
-          <app-agents />
+          <app-agents (stopChanged)="refresh()" />
         } @else {
           <header class="bar">
             <div>
@@ -126,7 +135,12 @@ import { Users } from './users';
               @for (r of decided(); track r.id) {
                 <button class="item done" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
                   <b>{{ r.summary }}</b>
-                  <small><span class="status" [class]="'status ' + r.status">{{ r.status }}</span></small>
+                  <small>
+                    <span class="status" [class]="'status ' + r.status">{{ r.status }}</span>
+                    @if (r.status === 'APPROVED' || r.status === 'EDITED') {
+                      <span>{{ actionState(r.execution_status) }}</span>
+                    }
+                  </small>
                 </button>
               } @empty {
                 <p class="empty">No decisions yet.</p>
@@ -141,7 +155,7 @@ import { Users } from './users';
                 <p class="error">This request is no longer pending.</p>
               }
               <!-- tracking by id gives each request a fresh form -->
-              @for (r of selected() ? [selected()!] : []; track r.id) {
+              @for (r of selected() ? [current(selected()!)] : []; track r.id + r.execution_status) {
                 @if (statusOf(r) === 'PENDING' && auth.canDecide()) {
                   <p class="claim">
                     @if (claimer(r); as who) {
@@ -189,6 +203,8 @@ export class App {
     this.all().filter((r) => !['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status)),
   );
   readonly unknown = signal<HitlRequest[]>([]);
+  readonly stop = signal<EmergencyStop | null>(null);
+  readonly actionState = executionLabel;
   readonly creating = signal(false);
   readonly urgent = computed(
     () => this.pending().filter((r) => ['HIGH', 'CRITICAL'].includes(r.risk_level)).length,
@@ -269,6 +285,12 @@ export class App {
     this.message.set(text);
   }
 
+  // The open request, updated once the action itself moves on (an agent reports back).
+  current(open: HitlRequest) {
+    const live = this.all().find((r) => r.id === open.id);
+    return live && live.status === open.status ? live : open;
+  }
+
   statusOf(request: HitlRequest) {
     return this.all().find((r) => r.id === request.id)?.status ?? request.status;
   }
@@ -280,6 +302,7 @@ export class App {
     this.selected.set(null);
     this.all.set([]);
     this.unknown.set([]);
+    this.stop.set(null);
     this.notify('');
   }
 
@@ -287,6 +310,9 @@ export class App {
     if (!this.auth.user()) return;
     // Fetched separately, so decided requests never push pending ones off the list.
     const mine = ++this.latest;
+    if (!this.auth.user()?.mfa_needed) {
+      this.api.emergencyStop().subscribe({ next: (s) => this.stop.set(s), error: () => {} });
+    }
     forkJoin({
       open: this.openPages(),
       // Time limits only apply to pending requests, and decided ones stay newest first.

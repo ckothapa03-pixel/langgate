@@ -17,9 +17,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from . import audit
+from . import audit, events, stop
 from .auth import require
-from .db import AgentAction, AgentKey, HITLRequest
+from .db import AgentAction, AgentKey, ExecutionAttempt, HITLRequest, now_iso
 
 MAX_PENDING = 100  # per agent, so a runaway agent cannot bury the queue
 FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
@@ -184,6 +184,8 @@ async def submit(body: Submission, request: Request, response: Response,
             if time.time() - known.created_at < 60:
                 raise HTTPException(409, "This action is still being created")
             await db.execute(delete(AgentAction).where(*mine))  # left behind by a crash
+        if await stop.active(sessions):
+            raise HTTPException(423, stop.MESSAGE)
         if pending >= MAX_PENDING:
             raise HTTPException(429, "Too many actions are already waiting")
         db.add(AgentAction(agent=agent, external_id=body.external_id, thread_id=thread_id,
@@ -221,8 +223,11 @@ async def find(request: Request, agent: str, external_id: str) -> tuple[AgentAct
 async def status(external_id: str, request: Request, agent: str = Depends(agent_auth)):
     _, row = await find(request, agent, external_id)
     approved = row.status in ("APPROVED", "EDITED")
-    return {"external_id": external_id, "request_id": row.id,
-            "status": "PENDING" if row.status == "RESUMING" else row.status,
+    state = "PENDING" if row.status == "RESUMING" else row.status
+    if approved and await stop.active(request.app.state.sessions):
+        approved, state = False, "STOPPED"  # the SDK keeps waiting until the stop is lifted
+    return {"external_id": external_id, "request_id": row.id, "status": state,
+            "execution_status": row.execution_status,
             # Only approved values are handed back, so there is nothing to run by mistake.
             "args": row.final_args if approved else None,
             "reason": row.decision_reason}
@@ -231,20 +236,34 @@ async def status(external_id: str, request: Request, agent: str = Depends(agent_
 @router.post("/agent/actions/{external_id}/done")
 async def report(external_id: str, body: Report, request: Request,
                  agent: str = Depends(agent_auth)):
-    """What happened when the agent carried out an approved action. Accepted once."""
+    """What happened when the agent carried out an approved action.
+
+    Recorded once. Sending exactly the same report again is safe.
+    """
     action, row = await find(request, agent, external_id)
     if row.status not in ("APPROVED", "EDITED"):
         raise HTTPException(409, "This action is not approved")
+    mine = (AgentAction.agent == agent, AgentAction.external_id == external_id)
     async with audit.transaction(request.app.state.sessions) as db:
         result = await db.execute(
-            update(AgentAction)
-            .where(AgentAction.agent == agent, AgentAction.external_id == external_id,
-                   AgentAction.reported.is_(False))
-            .values(reported=True))
+            update(AgentAction).where(*mine, AgentAction.reported.is_(False))
+            .values(reported=True, succeeded=body.succeeded, reference=body.reference))
         if result.rowcount != 1:
-            raise HTTPException(409, "The result was already reported")
+            saved = await db.scalar(select(AgentAction).where(*mine)
+                                    .execution_options(populate_existing=True))
+            if saved and (saved.succeeded, saved.reference) == (body.succeeded, body.reference):
+                return {"recorded": True, "repeat": True}
+            raise HTTPException(409, "A different result was already reported")
+        await db.execute(update(HITLRequest).where(HITLRequest.id == row.id).values(
+            execution_status="DONE" if body.succeeded else "FAILED"))
+        finished = now_iso()
+        db.add(ExecutionAttempt(request_id=row.id, started_at=finished, finished_at=finished,
+                                outcome="DONE" if body.succeeded else "NOT_DONE",
+                                note=f"Reported by {agent}" +
+                                     (f": {body.reference}" if body.reference else "")))
         await audit.add(db, request_id=row.id, thread_id=row.thread_id,
                         event_type="AGENT_EXECUTED" if body.succeeded else "AGENT_FAILED",
                         actor_id=f"agent:{agent}", reason=body.reference)
         await db.commit()
-    return {"recorded": True}
+    await events.publish(request.app.state.broker, "REQUEST_UPDATED", row.id)
+    return {"recorded": True, "repeat": False}

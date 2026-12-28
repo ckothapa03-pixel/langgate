@@ -47,6 +47,10 @@ class HITLRequest(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
     decided_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0002
     escalated_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0016
+    # Approved is not the same as done (migration 0018): NOT_RUN, RUNNING,
+    # WAITING_FOR_AGENT, DONE, FAILED or UNKNOWN.
+    execution_status: Mapped[str] = mapped_column(String(24), default="NOT_RUN",
+                                                  server_default="NOT_RUN")
 
 
 class Claim(Base):
@@ -73,6 +77,32 @@ class ExecutionJob(Base):
     reason: Mapped[str] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     lease_until: Mapped[float] = mapped_column(Float, default=0)
+
+
+class ExecutionAttempt(Base):
+    """One try at carrying out an approved action (migration 0018)."""
+
+    __tablename__ = "execution_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("hitl_requests.id", name="fk_execution_attempts_request"), index=True)
+    started_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+    finished_at: Mapped[str | None] = mapped_column(String(40), default=None)
+    outcome: Mapped[str | None] = mapped_column(String(24), default=None)  # DONE, NOT_DONE, UNKNOWN
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class SystemFlag(Base):
+    """Switches that apply to the whole system, such as the emergency stop (migration 0018)."""
+
+    __tablename__ = "system_flags"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    changed_by: Mapped[str] = mapped_column(String(128))
+    changed_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+    reason: Mapped[str] = mapped_column(Text, default="")
 
 
 class OrderLock(Base):
@@ -154,7 +184,8 @@ class AgentAction(Base):
     thread_id: Mapped[str] = mapped_column(String(128))
     reported: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[float] = mapped_column(Float)
-
+    succeeded: Mapped[bool | None] = mapped_column(Boolean, default=None)  # migration 0018
+    reference: Mapped[str | None] = mapped_column(String(128), default=None)  # migration 0018
 
 class Account(Base):
     __tablename__ = "users"

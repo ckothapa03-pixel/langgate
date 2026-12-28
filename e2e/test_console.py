@@ -165,3 +165,33 @@ def test_two_step_login_and_reports(browser):
     again.locator("input[autocomplete=one-time-code]").fill(app_code(secret, 1))
     again.locator("button:text-is('Turn off')").click()
     expect(again.locator("button:text-is('Set up')")).to_be_visible()
+
+
+def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
+    admin = signed_in(browser, "admin")
+    admin.on("dialog", lambda dialog: dialog.accept())
+    create_refund(admin, "E2E-1004")
+    admin.click("button:text-is('Agents')")
+    admin.fill("input[name=reason]", "Testing the stop")
+    admin.click("button:text-is('Stop all actions')")
+    try:
+        expect(admin.locator("p.halt")).to_contain_text("Testing the stop")
+        assert accessibility_problems(admin) == [], "stop on"
+        admin.click("button:text-is('Queue')")
+        admin.locator("button.item", has_text="E2E-1004").first.click()
+        admin.click("button:text-is('Approve')")
+        expect(admin.locator("app-review p.error")).to_contain_text("Emergency stop is on")
+    finally:
+        admin.click("button:text-is('Agents')")
+        admin.fill("input[name=reason]", "Test finished")
+        admin.click("button:text-is('Turn off the stop')")
+        expect(admin.locator("p.halt")).to_have_count(0)
+
+    admin.click("button:text-is('Queue')")
+    admin.locator("button.item", has_text="E2E-1004").first.click()
+    admin.click("button:text-is('Approve')")
+    expect(admin.locator("p.message")).to_contain_text("Done:")
+    admin.locator("button.item.done", has_text="E2E-1004").first.click()
+    expect(admin.locator("p.execution")).to_contain_text("Done")
+    expect(admin.locator("app-review")).to_contain_text("Execution attempts")
+    assert accessibility_problems(admin) == [], "attempts"

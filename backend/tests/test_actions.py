@@ -24,18 +24,36 @@ def run(replies):
                                          transport=httpx.MockTransport(handler))
 
 
-def test_retries_reuse_the_same_key():
-    seen, call = run([500, 200])
-    assert call() == "R1"
+def test_retries_only_when_nothing_was_sent():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if len(seen) == 1:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200, json={"reference": "R1"})
+
+    assert actions.execute("issue_refund", {"a": 1}, "k1",
+                           transport=httpx.MockTransport(handler)) == "R1"
     assert [r.headers["Idempotency-Key"] for r in seen] == ["k1", "k1"]
 
 
-def test_a_refusal_is_not_retried_and_outages_give_up():
-    for replies, calls in (([400], 1), ([503], 3)):
-        seen, call = run(replies)
-        with pytest.raises(actions.ActionError):
+def test_a_doubtful_answer_is_never_sent_twice():
+    for reply in (400, 409, 500, 503):
+        seen, call = run([reply, 200])
+        with pytest.raises(actions.ActionError) as error:
             call()
-        assert len(seen) == calls
+        assert len(seen) == 1
+        assert isinstance(error.value, actions.ActionRefused) is (reply == 400)
+
+    def slow(request):
+        seen.append(request)
+        raise httpx.ReadTimeout("slow", request=request)
+
+    seen.clear()
+    with pytest.raises(actions.ActionError):
+        actions.execute("issue_refund", {"a": 1}, "k1", transport=httpx.MockTransport(slow))
+    assert len(seen) == 1
 
 
 def test_a_failed_action_is_reported_and_never_shown_as_done(client, monkeypatch):  # noqa: F811

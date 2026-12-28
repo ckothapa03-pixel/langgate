@@ -1,11 +1,34 @@
 // Keys for other programs that send actions here for approval.
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, OnInit, signal } from '@angular/core';
-import { Agent, ApiService } from './api.service';
+import { Component, inject, OnInit, output, signal } from '@angular/core';
+import { Agent, ApiService, EmergencyStop } from './api.service';
 
 @Component({
   selector: 'app-agents',
   template: `
+    <section class="panel stop-panel">
+      <h2>Emergency stop</h2>
+      @if (stop(); as s) {
+        <p class="why">
+          {{ s.enabled
+            ? 'It is on. Nothing can be approved or run, and agents get no approved values.'
+            : 'Turn this on if something is wrong. It blocks every approval and every action at once. A call already sent cannot be recalled, and time limits keep running.' }}
+        </p>
+        <form class="toolbar" (submit)="$event.preventDefault(); toggle(!s.enabled, why)">
+          <label>
+            <span>Reason</span>
+            <input #why type="text" name="reason" maxlength="500" autocomplete="off" />
+          </label>
+          <button [class.reject]="!s.enabled" [class.primary]="s.enabled" type="submit">
+            {{ s.enabled ? 'Turn off the stop' : 'Stop all actions' }}
+          </button>
+        </form>
+      }
+      @if (stopError()) {
+        <p class="error" role="alert">{{ stopError() }}</p>
+      }
+    </section>
+
     <section class="panel">
       <h2>Agents</h2>
       <p class="why">
@@ -74,9 +97,33 @@ export class Agents implements OnInit {
   readonly agents = signal<Agent[]>([]);
   readonly key = signal('');
   readonly error = signal('');
+  readonly stop = signal<EmergencyStop | null>(null);
+  readonly stopError = signal('');
+  readonly stopChanged = output<void>();
 
   ngOnInit() {
     this.load();
+    this.api.emergencyStop().subscribe({
+      next: (s) => this.stop.set(s),
+      error: () => this.stopError.set('Could not reach the server.'),
+    });
+  }
+
+  toggle(enabled: boolean, reason: HTMLInputElement) {
+    if (!reason.value.trim()) {
+      this.stopError.set('Please enter a reason.');
+      return;
+    }
+    if (enabled && !confirm('Stop all agent actions now?')) return;
+    this.stopError.set('');
+    this.api.setEmergencyStop(enabled, reason.value.trim()).subscribe({
+      next: (s) => {
+        reason.value = '';
+        this.stop.set(s);
+        this.stopChanged.emit();
+      },
+      error: (e) => this.stopError.set(e.error?.detail ?? 'Could not reach the server.'),
+    });
   }
 
   private load() {

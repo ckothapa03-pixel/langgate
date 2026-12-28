@@ -1,14 +1,16 @@
 // Builds the review form from the JSON Schema, so no tool needs its own screen.
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, OnInit, output, signal } from '@angular/core';
 import { FormControl, FormRecord, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ApiService, Decision, FieldValue, HitlRequest } from './api.service';
+import { ApiService, Attempt, Decision, FieldValue, HitlRequest } from './api.service';
 import { AuthService } from './auth.service';
+import { executionLabel } from './execution-state';
 import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schema-fields';
 
 @Component({
   selector: 'app-review',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, DatePipe],
   template: `
     <h2 class="title">{{ request().summary }}</h2>
     <p class="meta">
@@ -123,6 +125,23 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
           : {{ request().decision_reason }}
         }
       </p>
+      <p class="execution" [class]="'execution ' + request().execution_status">
+        Action: <b>{{ label(request().execution_status) }}</b>
+      </p>
+      @if (attempts().length) {
+        <h3>Execution attempts</h3>
+        <table>
+          <tr><th>Try</th><th>Started</th><th>Result</th><th>Details</th></tr>
+          @for (a of attempts(); track a.number) {
+            <tr>
+              <td>{{ a.number }}</td>
+              <td>{{ a.started_at | date: 'dd MMM, HH:mm:ss' }}</td>
+              <td>{{ outcome(a.outcome) }}</td>
+              <td>{{ a.note }}</td>
+            </tr>
+          }
+        </table>
+      }
     } @else {
     <label>
       <span>Reason</span>
@@ -162,10 +181,15 @@ export class Review implements OnInit {
   readonly error = signal('');
   readonly form = new FormRecord<FormControl<FieldValue>>({});
   fields: Field[] = [];
+  readonly attempts = signal<Attempt[]>([]);
+  readonly label = executionLabel;
   readonly rawText = signal<string | null>(null); // null while the form is in use
 
   ngOnInit() {
     const r = this.request();
+    if (!this.open()) {
+      this.api.attempts(r.id).subscribe({ next: (a) => this.attempts.set(a), error: () => {} });
+    }
     this.fields = fieldsOf(r.args_json_schema);
     const shown = r.final_args ?? r.proposed_args;
     for (const field of this.fields) {
@@ -178,6 +202,10 @@ export class Review implements OnInit {
         control.disable();
       }
     }
+  }
+
+  outcome(value: string | null) {
+    return value === 'DONE' ? 'Done' : value === 'NOT_DONE' ? 'Not done' : value === 'UNKNOWN' ? 'Not confirmed' : 'Running';
   }
 
   open() {

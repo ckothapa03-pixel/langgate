@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
 from . import llm, migrate, users
-from . import agents, execution, orders, reports
+from . import agents, execution, orders, reports, stop
 from .redact import redact
 from . import policies
 from .auth import require
@@ -170,6 +170,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.include_router(execution.router)
     app.include_router(agents.router)
     app.include_router(reports.router)
+    app.include_router(stop.router)
 
     async def check_order(tool_name: str, values: dict) -> dict | None:
         """Stops a request for an order that does not exist or was paid less."""
@@ -367,6 +368,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
         if row.status == "PENDING" and sla.overdue(row):
             raise HTTPException(409, "The time limit for this request has passed")
+        if body.action != "REJECT" and await stop.active(sessions):  # rejecting is always safe
+            raise HTTPException(409, stop.MESSAGE)
 
         # Validate everything BEFORE locking, so a bad edit leaves the item PENDING.
         if body.action != "APPROVE" and not body.reason.strip():
@@ -413,6 +416,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                            HITLRequest.version == body.version,
                            ~claims.held_by_someone_else(request_id, user))
                     .values(status="RESUMING", version=HITLRequest.version + 1,
+                            execution_status="NOT_RUN" if body.action == "REJECT" else "RUNNING",
                             idempotency_key=idempotency_key, policy_version=rules_version))
             except IntegrityError:  # the key is unique across all requests
                 raise HTTPException(409, "This Idempotency-Key was used for a different request")

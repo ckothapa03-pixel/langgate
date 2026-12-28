@@ -35,11 +35,15 @@ async def recover(state, row: HITLRequest):
 
     if decision is None:
         # The graph is resumed only after the decision is logged, so nothing ran.
-        values = {"status": "PENDING", "idempotency_key": None}
+        values = {"status": "PENDING", "idempotency_key": None,
+                  "execution_status": "NOT_RUN"}
         event, note = "RELEASED", "Interrupted before the decision was recorded"
     elif not snapshot.next:
         # The workflow finished; only our status update was lost.
         values = {"status": decision.event_type, "final_args": decision.after_state,
+                  "execution_status": execution.execution_status(
+                      row, "REJECT" if decision.event_type in ("REJECTED", "EXPIRED") else "APPROVE",
+                      decision.event_type),
                   "decided_by": decision.actor_id, "decision_reason": decision.reason}
         event, note = "RECOVERED", "Workflow had finished; status restored"
     else:
@@ -47,7 +51,8 @@ async def recover(state, row: HITLRequest):
         note = ("Interrupted before the workflow ended" if nothing_ran else
                 "Interrupted: check whether the action ran before doing it by hand")
         event = "FAILED" if nothing_ran else "UNKNOWN"
-        values = {"status": event, "decided_by": decision.actor_id, "decision_reason": note,
+        values = {"status": event, "execution_status": "NOT_RUN" if nothing_ran else "UNKNOWN",
+                  "decided_by": decision.actor_id, "decision_reason": note,
                   "final_args": decision.after_state}
 
     async with state.sessions() as db:

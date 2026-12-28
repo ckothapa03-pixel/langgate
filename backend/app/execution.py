@@ -14,9 +14,9 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, update
 
-from . import actions, audit, events, notify, telemetry
+from . import actions, audit, events, notify, stop, telemetry
 from .auth import require
-from .db import ExecutionJob, HITLRequest, OrderLock, now_iso
+from .db import ExecutionAttempt, ExecutionJob, HITLRequest, OrderLock, now_iso
 
 EVENTS = {"APPROVE": "APPROVED", "EDIT_AND_APPROVE": "EDITED", "REJECT": "REJECTED"}
 ONCE_PER_ORDER = ("issue_refund", "send_replacement")
@@ -29,6 +29,15 @@ class Unconfirmed(Exception):
     def __init__(self, message: str, status: str):
         super().__init__(message)
         self.status = status  # FAILED or UNKNOWN
+
+
+def execution_status(row: HITLRequest, decision: str, status: str) -> str:
+    """Has the action happened? Kept apart from whether it was approved."""
+    if decision == "REJECT":
+        return "NOT_RUN"
+    if status in ("FAILED", "UNKNOWN"):
+        return status
+    return "WAITING_FOR_AGENT" if row.workflow_name == "external_action_v1" else "DONE"
 
 
 def repeats_allowed() -> bool:
@@ -91,10 +100,17 @@ async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
             update(HITLRequest)
             .where(HITLRequest.id == row.id, HITLRequest.status.in_(expected))
             .values(status=status,
+                    execution_status=execution_status(row, job.decision, status),
                     final_args=None if job.decision == "REJECT" else job.final_args,
                     decided_by=job.reviewer, decision_reason=job.reason, decided_at=now_iso()))
         if result.rowcount != 1:
             return False
+        # Close the attempt, including one left open by a server that stopped.
+        await db.execute(
+            update(ExecutionAttempt)
+            .where(ExecutionAttempt.request_id == row.id, ExecutionAttempt.finished_at.is_(None))
+            .values(finished_at=now_iso(), note=note or "",
+                    outcome={"FAILED": "NOT_DONE", "UNKNOWN": "UNKNOWN"}.get(status, "DONE")))
         if status != "UNKNOWN":  # an unknown one keeps its job, so it can be retried
             await db.execute(delete(ExecutionJob).where(ExecutionJob.request_id == row.id))
         if status == "FAILED":  # nothing happened, so the order is free again
@@ -116,6 +132,17 @@ async def run(state, request_id: str) -> dict | None:
     async with state.sessions() as db:
         row = await db.get(HITLRequest, request_id)
     config = {"configurable": {"thread_id": row.thread_id}}
+    if job.decision != "REJECT":
+        # Checked at the last moment: the stop may have gone on after the approval.
+        if await stop.active(state.sessions):
+            status = "FAILED" if job.attempts == 1 else "UNKNOWN"  # an earlier try may have run
+            message = "Emergency stop is on, so this was not run."
+            await settle(state, row, job, status, event=status, actor="SYSTEM", note=message)
+            raise Unconfirmed(message, status)
+        if row.workflow_name != "external_action_v1":  # an agent's own try is recorded when reported
+            async with state.sessions() as db:
+                db.add(ExecutionAttempt(request_id=row.id))
+                await db.commit()
     beat = asyncio.create_task(heartbeat(state.sessions, job))
     try:
         with telemetry.span("workflow.resume", row.thread_id, request_id=row.id,
@@ -174,6 +201,8 @@ async def resolve(request_id: str, body: Resolution, request: Request,
                   admin: str = Depends(require("ADMIN"))):
     """For an UNKNOWN request, after checking the payment or shipping service."""
     state = request.app.state
+    if body.outcome == "RETRY" and await stop.active(state.sessions):
+        raise HTTPException(409, stop.MESSAGE)
     async with state.sessions() as db:
         row = await db.get(HITLRequest, request_id)
         job = await db.get(ExecutionJob, request_id)
@@ -194,7 +223,7 @@ async def resolve(request_id: str, body: Resolution, request: Request,
             result = await db.execute(
                 update(HITLRequest)
                 .where(HITLRequest.id == row.id, HITLRequest.status == "UNKNOWN")
-                .values(status="RESUMING"))
+                .values(status="RESUMING", execution_status="RUNNING"))
             if result.rowcount != 1:
                 raise HTTPException(409, "Someone else is resolving this")
             await db.execute(update(ExecutionJob).where(ExecutionJob.request_id == row.id)
@@ -220,3 +249,15 @@ async def resolve(request_id: str, body: Resolution, request: Request,
     async with state.sessions() as db:
         row = await db.get(HITLRequest, request_id)
     return {"request_id": row.id, "status": row.status}
+
+
+@router.get("/{request_id}/attempts")
+async def attempts(request_id: str, request: Request,
+                   user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
+    """Every try at carrying this out, oldest first."""
+    async with request.app.state.sessions() as db:
+        rows = await db.scalars(select(ExecutionAttempt)
+                                .where(ExecutionAttempt.request_id == request_id)
+                                .order_by(ExecutionAttempt.id))
+        return [{"number": number, "started_at": a.started_at, "finished_at": a.finished_at,
+                 "outcome": a.outcome, "note": a.note} for number, a in enumerate(rows, 1)]

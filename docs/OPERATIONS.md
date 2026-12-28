@@ -40,6 +40,19 @@ on its own. An admin checks the payment or shipping service, then chooses one of
 - **Try again safely**: sends the same Idempotency-Key. Use only if your service ignores
   keys it has already handled.
 
+## Emergency stop
+An admin turns it on from the **Agents** screen, with a reason. While it is on:
+- nothing can be approved (rejecting still works), and no action is run or retried
+- agents cannot send new actions, and their approved ones read as `STOPPED` with no values
+- time limits keep running, so waiting requests can expire (they never run)
+
+It cannot recall a call already sent, or values an agent has already collected.
+
+## Approved is not done
+Each request shows the state of the action itself: Not run, Running, Waiting for the agent to do
+it, Done, Failed or Not confirmed. An agent reports with `done()`; sending the same report again
+is safe, and a different one is refused.
+
 ## One action per order
 An order can have one approved refund and one approved replacement. For partial refunds,
 set `ALLOW_REPEAT_ACTIONS=true` and enforce the refundable balance in your payment service.

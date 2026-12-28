@@ -99,7 +99,9 @@ def test_another_agent_can_ask_and_learn_the_decision(client):
     assert result["status"] == "EDITED" and result["args"]["amount"] == 150
     done = {"succeeded": True, "reference": "CPN-1"}
     assert client.post(url + "/done", headers=mine, json=done).status_code == 200
-    assert client.post(url + "/done", headers=mine, json=done).status_code == 409
+    assert client.post(url + "/done", headers=mine, json=done).json()["repeat"]  # safe
+    assert client.post(url + "/done", headers=mine,
+                       json={**done, "reference": "CPN-2"}).status_code == 409
     assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json()["valid"]
 
 

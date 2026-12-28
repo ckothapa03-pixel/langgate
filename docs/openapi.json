@@ -904,6 +904,52 @@
     }
    }
   },
+  "/api/v1/requests/{request_id}/attempts": {
+   "get": {
+    "tags": [
+     "Execution"
+    ],
+    "summary": "Attempts",
+    "description": "Every try at carrying this out, oldest first.",
+    "operationId": "attempts_api_v1_requests__request_id__attempts_get",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Request Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/agents": {
    "get": {
     "tags": [
@@ -1201,7 +1247,7 @@
      "Agents"
     ],
     "summary": "Report",
-    "description": "What happened when the agent carried out an approved action. Accepted once.",
+    "description": "What happened when the agent carried out an approved action.\n\nRecorded once. Sending exactly the same report again is safe.",
     "operationId": "report_api_v1_agent_actions__external_id__done_post",
     "security": [
      {
@@ -1297,6 +1343,72 @@
       }
      }
     }
+   }
+  },
+  "/api/v1/emergency-stop": {
+   "get": {
+    "tags": [
+     "Emergency stop"
+    ],
+    "summary": "Read",
+    "operationId": "read_api_v1_emergency_stop_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   },
+   "post": {
+    "tags": [
+     "Emergency stop"
+    ],
+    "summary": "Switch",
+    "operationId": "switch_api_v1_emergency_stop_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Switch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
    }
   },
   "/api/v1/workflows/warranty_refund_v1/runs": {
@@ -2629,6 +2741,26 @@
      "args"
     ],
     "title": "Submission"
+   },
+   "Switch": {
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Enabled"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "enabled",
+     "reason"
+    ],
+    "title": "Switch"
    },
    "ValidationError": {
     "properties": {

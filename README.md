@@ -44,6 +44,8 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 **Safety**
 - One action per case, with idempotency keys and one refund and one replacement per order
 - An unconfirmed outcome is marked UNKNOWN for a person to check, never silently repeated
+- Approved and done are shown separately, and every execution attempt is kept
+- Emergency stop: one switch blocks every approval and action
 - Hash-chained audit log with verification and CSV export
 - Personal details are removed from messages before the model sees them (pattern matching,
   so names and addresses are not caught)
@@ -116,8 +118,8 @@ the final values as JSON and these headers:
   of the timestamp, a dot and the body.
 
 Reply 2xx with `{"reference": "..."}`. A 4xx is a refusal and the request is marked FAILED (408, 409 and 425 count as
-unsure). Errors and timeouts are tried 3 times, then the request is marked UNKNOWN for an admin
-to check.
+unsure). LangGate tries again by itself (up to 3 times) only when it could not connect, so
+nothing was sent. A server error or a timeout marks the request UNKNOWN for an admin to check.
 `tools/action_service.py` is a working example that moves no money.
 
 ## Security and alerts
@@ -126,7 +128,8 @@ to check.
 - AI requests are limited to 20 per user per 10 minutes (`AI_REQUESTS_PER_10_MINUTES`).
 - Email alerts: set `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD` and
   `ALERT_EMAIL_TO` in `deploy/.env`. They are sent for HIGH and CRITICAL requests.
-- CI checks dependencies for known security problems.
+- CI checks dependencies and images for known security problems, scans for committed secrets and
+  saves a list of what is in each image. See [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Forms, roles and guardrails
 
@@ -161,6 +164,7 @@ to check.
 
 - [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [operations](docs/OPERATIONS.md)
 - [API description](docs/openapi.json), [walkthrough](docs/WALKTHROUGH.md), [changes](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)
 - Browser tests: `pytest e2e` with the app running.
 - Release: `git tag v1.0.0` then `git push origin v1.0.0` publishes images and the SDK package.
 - Speed: with 100,000 stored requests on PostgreSQL, the queue API's slowest p95 was under

@@ -2,6 +2,11 @@
 
 ## 1.0.0 (not released yet)
 - Approval queue with live updates, claims, time limits and filters
+- Every execution attempt is kept; approved and done are shown separately
+- Automatic retries only when no connection could be made; server errors now go to a person
+- An agent can safely repeat its result report
+- Emergency stop for all approvals and actions
+- CI: secret scan, image scan and SBOM; SECURITY.md and CONTRIBUTING.md
 - Schema-built review forms with nested values, lists and dates
 - Guardrails, approval by role, second-person rule
 - Hash-chained audit log, time travel, alerts, single sign-on

@@ -43,8 +43,24 @@ export interface HitlRequest {
   decided_by: string | null;
   sla_deadline: string;
   escalated_at: string | null;
+  execution_status: string;
   claimed_by: string | null;
   claim_expires_at: number | null; // seconds since 1970
+}
+
+export interface Attempt {
+  number: number;
+  started_at: string;
+  finished_at: string | null;
+  outcome: string | null;
+  note: string;
+}
+
+export interface EmergencyStop {
+  enabled: boolean;
+  changed_by: string | null;
+  changed_at: string | null;
+  reason: string;
 }
 
 export interface Report {
@@ -146,6 +162,18 @@ export interface PolicyVersion {
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private http = inject(HttpClient);
+
+  attempts(id: string) {
+    return this.http.get<Attempt[]>(`/api/v1/requests/${id}/attempts`);
+  }
+
+  emergencyStop() {
+    return this.http.get<EmergencyStop>('/api/v1/emergency-stop');
+  }
+
+  setEmergencyStop(enabled: boolean, reason: string) {
+    return this.http.post<EmergencyStop>('/api/v1/emergency-stop', { enabled, reason });
+  }
 
   report(days: number) {
     return this.http.get<Report>('/api/v1/reports', { params: { days } });
