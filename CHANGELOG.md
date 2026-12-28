@@ -1,6 +1,12 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- When the action service cannot be reached, LangGate retries with growing waits, then keeps the
+  request in a dead-letter state for an admin
+- Unknown outcomes can be confirmed by asking the action service
+- Agent keys can expire and be limited to named tools
+- MFA and sign-in keys can be changed without locking people out; old plain values are encrypted
+- Secrets can be read from files; rate limiting can be set to fail closed
 - Approval queue with live updates, claims, time limits and filters
 - Every execution attempt is kept; approved and done are shown separately
 - Automatic retries only when no connection could be made; server errors now go to a person

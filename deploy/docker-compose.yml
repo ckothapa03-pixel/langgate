@@ -108,6 +108,16 @@ services:
       REQUIRE_MFA: ${REQUIRE_MFA:-}
       # Encrypts two-step login keys. Required in production mode.
       MFA_KEY: ${MFA_KEY:-}
+      # Set these only while changing a key, to the previous value.
+      MFA_KEY_OLD: ${MFA_KEY_OLD:-}
+      JWT_SECRET_KEY_OLD: ${JWT_SECRET_KEY_OLD:-}
+      # true: refuse sign-ins when Redis cannot count attempts.
+      RATE_LIMIT_FAIL_CLOSED: ${RATE_LIMIT_FAIL_CLOSED:-}
+      # Retries when the action service cannot be reached, so nothing was sent.
+      EXEC_RETRY_SECONDS: ${EXEC_RETRY_SECONDS:-30}
+      EXEC_MAX_ATTEMPTS: ${EXEC_MAX_ATTEMPTS:-5}
+      # true: ask GET ACTION_URL/status/<key> to settle unconfirmed actions.
+      ACTION_STATUS_CHECK: ${ACTION_STATUS_CHECK:-true}
       # Alerts go to the local test receiver unless you set WEBHOOK_URL.
       # AI model. Put LLM_API_KEY in deploy/.env (never commit that file).
       LLM_API_KEY: ${LLM_API_KEY:-}

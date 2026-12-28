@@ -7,31 +7,41 @@ import { ApiService, HitlRequest } from './api.service';
   selector: 'app-resolve',
   template: `
     <p class="alert">
-      The outcome is unknown. Check the payment or shipping service before choosing.
+      {{ waiting()
+        ? 'The action service could not be reached, so nothing was sent. It will be tried again.'
+        : 'The outcome is unknown. Check the payment or shipping service before choosing.' }}
     </p>
     <label>
-      <span>What you checked</span>
+      <span>{{ waiting() ? 'Why call it off' : 'What you checked' }}</span>
       <input #reason type="text" />
     </label>
-    <label>
-      <span>Transaction reference</span>
-      <input #reference type="text" placeholder="Needed if it was done" />
-    </label>
-    @if (error()) {
-      <p class="error">{{ error() }}</p>
+    @if (waiting()) {
+      @if (error()) {
+        <p class="error">{{ error() }}</p>
+      }
+      <button [disabled]="busy()" (click)="send('NOT_DONE', reason.value, '')">Do not try again</button>
+    } @else {
+      <label>
+        <span>Transaction reference</span>
+        <input #reference type="text" placeholder="Needed if it was done" />
+      </label>
+      @if (error()) {
+        <p class="error">{{ error() }}</p>
+      }
+      <button [disabled]="busy()" (click)="send('DONE', reason.value, reference.value)">
+        It was done
+      </button>
+      <button [disabled]="busy()" (click)="send('NOT_DONE', reason.value, '')">
+        It was not done
+      </button>
+      <button [disabled]="busy()" (click)="send('RETRY', reason.value, '')">Try again safely</button>
+      <p><small>"Try again" sends the same key, so the service must ignore keys it has handled.</small></p>
     }
-    <button [disabled]="busy()" (click)="send('DONE', reason.value, reference.value)">
-      It was done
-    </button>
-    <button [disabled]="busy()" (click)="send('NOT_DONE', reason.value, '')">
-      It was not done
-    </button>
-    <button [disabled]="busy()" (click)="send('RETRY', reason.value, '')">Try again safely</button>
-    <p><small>"Try again" sends the same key, so the service must ignore keys it has handled.</small></p>
   `,
 })
 export class Resolve {
   readonly request = input.required<HitlRequest>();
+  readonly waiting = input(false);
   readonly done = output<string>();
 
   private api = inject(ApiService);

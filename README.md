@@ -162,7 +162,7 @@ nothing was sent. A server error or a timeout marks the request UNKNOWN for an a
 
 ## More
 
-- [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [operations](docs/OPERATIONS.md)
+- [Architecture](docs/ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [operations](docs/OPERATIONS.md), [roadmap](docs/ROADMAP.md)
 - [API description](docs/openapi.json), [walkthrough](docs/WALKTHROUGH.md), [changes](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md) and [security](SECURITY.md)
 - Browser tests: `pytest e2e` with the app running.

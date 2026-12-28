@@ -33,8 +33,11 @@ async def shared_limit(key: str, limit: int, window: int):
             count = await client.incr(f"langgate:limit:{key}")
             if count == 1:
                 await client.expire(f"langgate:limit:{key}", window)
-    except Exception as exc:  # a Redis outage must not stop everyone signing in
+    except Exception as exc:
         log.warning("Shared limit unavailable: %s", type(exc).__name__)
+        # By default a Redis outage does not stop everyone signing in.
+        if os.getenv("RATE_LIMIT_FAIL_CLOSED", "").strip().lower() == "true":
+            raise HTTPException(503, "Sign-in limits cannot be checked. Try again shortly.")
         return
     if count > limit:
         raise HTTPException(429, "Too many requests. Try again in a few minutes.",

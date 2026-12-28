@@ -1067,6 +1067,57 @@
     }
    }
   },
+  "/api/v1/agents/{name}/limits": {
+   "put": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Set Limits",
+    "description": "Which tools this key may send, and when it stops working.",
+    "operationId": "set_limits_api_v1_agents__name__limits_put",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Limits"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/agents/{name}/new-key": {
    "post": {
     "tags": [
@@ -2367,6 +2418,33 @@
     },
     "type": "object",
     "title": "HTTPValidationError"
+   },
+   "Limits": {
+    "properties": {
+     "tools": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 50,
+      "title": "Tools"
+     },
+     "expires_in_days": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 365.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expires In Days"
+     }
+    },
+    "type": "object",
+    "title": "Limits"
    },
    "Login": {
     "properties": {

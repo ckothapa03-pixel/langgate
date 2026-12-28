@@ -154,3 +154,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .stop-panel { margin-bottom: 16px; }
 .stop-panel .reject { margin-left: 0; }
 .execution.FAILED b { color: var(--stop); } .execution.UNKNOWN b, .execution.WAITING_FOR_AGENT b { color: var(--amber); } .execution.DONE b { color: var(--go); }
+
+.limits { display: flex; flex-wrap: wrap; gap: 6px; }
+.limits input[type='number'] { width: 7rem; }

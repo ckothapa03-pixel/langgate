@@ -89,3 +89,21 @@ An agent can rate an action higher, never lower.
 ## Refund requests to your service
 `issue_refund` includes `refund_amount_minor`, the amount in paise as a whole number.
 Use it for the payment.
+
+## Retries and confirmation
+- Automatic retries happen only when no connection could be made, so nothing was sent. The waits
+  are `EXEC_RETRY_SECONDS` (30), then double, up to `EXEC_MAX_ATTEMPTS` (5) tries in all. After
+  that the request shows "Gave up: nothing was sent" until an admin decides.
+- The emergency stop holds waiting retries. An admin can call one off from the queue.
+- With `ACTION_STATUS_CHECK=true`, LangGate asks `GET ACTION_URL/status/<Idempotency-Key>` about
+  unconfirmed actions. Sign check: the same headers, signed over the path. Answer
+  `{"state": "DONE", "reference": "..."}` only if it really ran. Any other answer leaves it to a
+  person.
+
+## Keys and secrets
+- **Change MFA_KEY:** put the new key in `MFA_KEY`, the old one in `MFA_KEY_OLD`, restart, then
+  remove `MFA_KEY_OLD`. Restart all API copies together.
+- **Change JWT_SECRET_KEY:** the same with `JWT_SECRET_KEY_OLD`. Remove it after 12 hours.
+- **From a secret manager:** set `NAME_FILE` to a mounted file in place of `NAME`, for example
+  `ACTION_SECRET_FILE=/run/secrets/action`.
+- `RATE_LIMIT_FAIL_CLOSED=true` refuses sign-ins while Redis is down, instead of allowing them.

@@ -22,7 +22,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
-from . import llm, migrate, users
+from . import llm, migrate, secretbox, users
 from . import agents, execution, orders, reports, stop
 from .redact import redact
 from . import policies
@@ -138,6 +138,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
             await settings.prepare_accounts(app.state.sessions)
+            await secretbox.upgrade_stored(app.state.sessions)
             await policies.seed(app.state.sessions)
             app.state.graph = build_refund_graph(saver)
             app.state.broker = events.create_broker()
@@ -331,6 +332,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         finished = row.status not in ("PENDING", "RESUMING", "UNKNOWN")
         gate = {"APPROVED": "done", "EDITED": "done", "REJECTED": "rejected",
                 "FAILED": "rejected", "EXPIRED": "rejected"}.get(row.status, "paused")
+        if row.execution_status == "RETRY_SCHEDULED":
+            gate = "done"
 
         def state(name: str) -> str:
             if name == row.node_name:

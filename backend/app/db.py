@@ -77,6 +77,9 @@ class ExecutionJob(Base):
     reason: Mapped[str] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     lease_until: Mapped[float] = mapped_column(Float, default=0)
+    # Migration 0019. next_try: when to try again by itself. uncertain: it may already have run.
+    next_try: Mapped[float | None] = mapped_column(Float, default=None)
+    uncertain: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class ExecutionAttempt(Base):
@@ -172,6 +175,10 @@ class AgentKey(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
     # The agent cannot send an action below this level (migration 0017).
     min_risk: Mapped[str] = mapped_column(String(16), default="HIGH", server_default="HIGH")
+    # Migration 0019. Empty means no expiry and every tool.
+    key_days: Mapped[int | None] = mapped_column(Integer, default=None)
+    expires_at: Mapped[float | None] = mapped_column(Float, default=None)
+    tools: Mapped[list | None] = mapped_column(JSON, default=None)
 
 
 class AgentAction(Base):

@@ -109,6 +109,16 @@ import { Users } from './users';
                 }
               }
 
+              @if (retrying().length) {
+                <h2>Waiting to retry</h2>
+                @for (r of retrying(); track r.id) {
+                  <button class="item UNKNOWN" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
+                    <b>{{ r.summary }}</b>
+                    <small>Nothing was sent. It will be tried again.</small>
+                  </button>
+                }
+              }
+
               <h2>Waiting for a decision</h2>
               @for (r of pending(); track r.id) {
                 <button class="item" [class]="'item ' + r.risk_level" [class.active]="selected()?.id === r.id" (click)="selected.set(r)">
@@ -172,6 +182,9 @@ import { Users } from './users';
                 @if (statusOf(r) === 'UNKNOWN' && auth.user()?.role === 'ADMIN') {
                   <app-resolve [request]="r" (done)="finished($event)" />
                 }
+                @if (r.execution_status === 'RETRY_SCHEDULED' && auth.user()?.role === 'ADMIN') {
+                  <app-resolve [request]="r" [waiting]="true" (done)="finished($event)" />
+                }
                 <app-review [request]="r" (done)="finished($event)" />
                 @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
                   <app-history [request]="r" (reopened)="reopened($event)" />
@@ -198,6 +211,9 @@ export class App {
   readonly auth = inject(AuthService);
 
   private readonly all = signal<HitlRequest[]>([]);
+  readonly retrying = computed(() =>
+    this.all().filter((r) => r.status === 'RESUMING' && r.execution_status === 'RETRY_SCHEDULED'),
+  );
   readonly pending = computed(() => this.all().filter((r) => r.status === 'PENDING'));
   readonly decided = computed(() =>
     this.all().filter((r) => !['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status)),

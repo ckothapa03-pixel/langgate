@@ -195,3 +195,18 @@ def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
     expect(admin.locator("p.execution")).to_contain_text("Done")
     expect(admin.locator("app-review")).to_contain_text("Execution attempts")
     assert accessibility_problems(admin) == [], "attempts"
+
+
+def test_an_admin_can_limit_an_agent_key(browser):
+    admin = signed_in(browser, "admin")
+    admin.click("button:text-is('Agents')")
+    name = f"e2e-{int(time.time())}"
+    admin.fill("input[name=agent]", name)
+    admin.click("button:text-is('Create key')")
+    row = admin.locator("tr", has_text=name)
+    row.get_by_label(f"Allowed tools for {name}").fill("issue_credit, send_coupon")
+    row.get_by_label(f"Days the key stays valid for {name}").fill("30")
+    row.locator("button:text-is('Save limits')").click()
+    expect(row).to_contain_text("Key expires")
+    expect(row.get_by_label(f"Allowed tools for {name}")).to_have_value("issue_credit, send_coupon")
+    assert accessibility_problems(admin) == [], "agent limits"

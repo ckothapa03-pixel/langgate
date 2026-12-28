@@ -7,6 +7,8 @@ export function executionLabel(status: string): string {
     DONE: 'Done',
     FAILED: 'Failed',
     UNKNOWN: 'Not confirmed',
+    RETRY_SCHEDULED: 'Will be tried again',
+    DEAD_LETTER: 'Gave up: nothing was sent',
   };
   return labels[status] ?? status;
 }

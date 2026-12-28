@@ -40,6 +40,11 @@ class Floor(BaseModel):
     min_risk: Risk
 
 
+class Limits(BaseModel):
+    tools: list[str] = Field(default_factory=list, max_length=50)  # empty: every tool
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)  # empty: no expiry
+
+
 class Submission(BaseModel):
     external_id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,128}$")  # the agent's own id; safe to resend
     tool_name: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
@@ -91,6 +96,8 @@ async def agent_auth(request: Request,
         async with request.app.state.sessions() as db:
             row = await db.scalar(select(AgentKey).where(AgentKey.key_hash == digest,
                                                          AgentKey.active))
+        if row and row.expires_at is not None and row.expires_at <= time.time():
+            raise HTTPException(401, "This agent key has expired")
         if row:
             return row.name
     raise HTTPException(401, "Unknown or disabled agent key")
@@ -105,7 +112,8 @@ async def record(request: Request, event: str, admin: str, name: str):
 async def list_agents(request: Request, admin: str = Depends(require("ADMIN"))):
     async with request.app.state.sessions() as db:
         return [{"name": a.name, "active": a.active, "created_by": a.created_by,
-                 "created_at": a.created_at, "min_risk": a.min_risk}
+                 "created_at": a.created_at, "min_risk": a.min_risk,
+                 "expires_at": a.expires_at, "tools": a.tools or []}
                 for a in await db.scalars(select(AgentKey).order_by(AgentKey.name))]
 
 
@@ -139,10 +147,27 @@ async def set_floor(name: str, body: Floor, request: Request,
     await record(request, f"AGENT_RISK_{body.min_risk}", admin, name)
 
 
+@router.put("/agents/{name}/limits", status_code=204)
+async def set_limits(name: str, body: Limits, request: Request,
+                     admin: str = Depends(require("ADMIN"))):
+    """Which tools this key may send, and when it stops working."""
+    if any(not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", tool) for tool in body.tools):
+        raise HTTPException(422, "Use tool names such as issue_credit")
+    days = body.expires_in_days
+    await change(request, name, {"tools": sorted(set(body.tools)) or None, "key_days": days,
+                                 "expires_at": time.time() + days * 86400 if days else None})
+    await record(request, "AGENT_LIMITS", admin, name)
+
+
 @router.post("/agents/{name}/new-key")
 async def replace_key(name: str, request: Request, admin: str = Depends(require("ADMIN"))):
     key, digest = new_key()
-    await change(request, name, {"key_hash": digest, "active": True})
+    async with request.app.state.sessions() as db:
+        days = await db.scalar(select(AgentKey.key_days).where(AgentKey.name == name))
+    values = {"key_hash": digest, "active": True}
+    if days:  # a new key gets the full lifetime again
+        values["expires_at"] = time.time() + days * 86400
+    await change(request, name, values)
     await record(request, "AGENT_KEY_REPLACED", admin, name)
     return {"name": name, "key": key}
 
@@ -162,6 +187,10 @@ async def latest(db, thread_id: str) -> HITLRequest | None:
 async def submit(body: Submission, request: Request, response: Response,
                  agent: str = Depends(agent_auth)):
     sessions = request.app.state.sessions
+    async with sessions() as db:
+        allowed = await db.scalar(select(AgentKey.tools).where(AgentKey.name == agent))
+    if allowed and body.tool_name not in allowed:
+        raise HTTPException(403, f"This agent key may not send {body.tool_name}")
     schema = schema_for(body.args)
     if set(body.editable_fields) - set(body.args):
         raise HTTPException(422, "editable_fields must be names from args")

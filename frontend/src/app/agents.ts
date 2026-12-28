@@ -61,6 +61,7 @@ import { Agent, ApiService, EmergencyStop } from './api.service';
               <th>Agent</th>
               <th>State</th>
               <th>Lowest risk</th>
+              <th>Limits</th>
               <th>Created by</th>
               <th>Actions</th>
             </tr>
@@ -74,6 +75,16 @@ import { Agent, ApiService, EmergencyStop } from './api.service';
                       <option [value]="level" [selected]="level === agent.min_risk">{{ level }}</option>
                     }
                   </select>
+                </td>
+                <td>
+                  <form class="limits" (submit)="$event.preventDefault(); setLimits(agent, tools.value, days.value)">
+                    <input #tools type="text" [value]="agent.tools.join(', ')" placeholder="Every tool"
+                      [attr.aria-label]="'Allowed tools for ' + agent.name" autocomplete="off" />
+                    <input #days type="number" min="1" max="365" placeholder="Days valid"
+                      [attr.aria-label]="'Days the key stays valid for ' + agent.name" />
+                    <button type="submit">Save limits</button>
+                  </form>
+                  <small>{{ expiry(agent) }}</small>
                 </td>
                 <td>{{ agent.created_by }}</td>
                 <td>
@@ -170,6 +181,24 @@ export class Agents implements OnInit {
         this.fail(e);
         this.load();
       },
+    });
+  }
+
+  expiry(agent: Agent): string {
+    if (!agent.expires_at) return 'Key does not expire';
+    const when = new Date(agent.expires_at * 1000);
+    return (when.getTime() > Date.now() ? 'Key expires ' : 'Key expired ') + when.toLocaleDateString();
+  }
+
+  setLimits(agent: Agent, tools: string, days: string) {
+    // Saving replaces both limits, so say so before an expiry is removed by an empty box.
+    if (!days && agent.expires_at && !confirm(`Remove the expiry for ${agent.name}?`)) return;
+    const names = tools.split(',').map((t) => t.trim()).filter(Boolean);
+    this.error.set('');
+    this.api.setAgentLimits(agent.name, names, days ? Number(days) : null).subscribe({
+      next: () => this.load(),
+      error: (e) => this.error.set(typeof e.error?.detail === 'string' ? e.error.detail
+        : 'Use tool names separated by commas, and 1 to 365 days.'),
     });
   }
 

@@ -118,10 +118,16 @@ def make_token(username: str, kind: str, seconds: int, sid: str | None = None,
 
 
 def decode(token: str, kind: str) -> dict:
-    try:
-        claims = jwt.decode(token, SECRET, algorithms=["HS256"],
-                            options={"require": ["sub", "typ", "sid", "ver", "exp"]})
-    except jwt.InvalidTokenError:
+    # While JWT_SECRET_KEY is being changed, sign-ins made with the old one still work.
+    old = os.getenv("JWT_SECRET_KEY_OLD", "")
+    for secret in filter(None, (SECRET, old)):
+        try:
+            claims = jwt.decode(token, secret, algorithms=["HS256"],
+                                options={"require": ["sub", "typ", "sid", "ver", "exp"]})
+            break
+        except jwt.InvalidTokenError:
+            continue
+    else:
         raise HTTPException(401, "Invalid or expired token")
     if claims["typ"] != kind:
         raise HTTPException(401, "Invalid or expired token")

@@ -10,6 +10,8 @@ import logging
 import os
 import time
 
+from urllib.parse import quote
+
 import httpx
 
 from .notify import sign
@@ -24,6 +26,35 @@ class ActionError(RuntimeError):
 
 class ActionRefused(ActionError):
     """The service said no, so nothing happened."""
+
+
+class ActionUnreachable(ActionError):
+    """No connection could be made, so nothing was sent. Safe to try again later."""
+
+
+def status_check_enabled() -> bool:
+    return bool(os.getenv("ACTION_URL")) and os.getenv("ACTION_STATUS_CHECK", "").lower() == "true"
+
+
+def lookup(key: str, transport: httpx.BaseTransport | None = None) -> str | None:
+    """Ask the service whether it carried out this key. Returns its reference only if it says so.
+
+    Anything else, including "I do not know it", returns None and a person decides: a call
+    that is still on its way could yet arrive.
+    """
+    path = f"/status/{quote(key, safe='')}"
+    timestamp = str(int(time.time()))
+    headers = {"X-LangGate-Timestamp": timestamp,
+               "X-LangGate-Signature": sign(os.getenv("ACTION_SECRET", ""), timestamp, path.encode())}
+    try:
+        with httpx.Client(timeout=5, transport=transport) as client:
+            response = client.get(os.environ["ACTION_URL"].rstrip("/") + path, headers=headers)
+        body = response.json() if response.status_code == 200 else {}
+        if body.get("state") == "DONE":
+            return str(body.get("reference") or "").strip() or None
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        log.warning("Status check failed: %s", type(exc).__name__)
+    return None
 
 
 def execute(tool_name: str, args: dict, key: str,
@@ -66,5 +97,4 @@ def execute(tool_name: str, args: dict, key: str,
                 raise ActionError(f"The action service did not confirm (HTTP {response.status_code}). "
                                   "Check whether the action ran before doing it by hand.")
             raise ActionRefused(f"The action service refused it (HTTP {response.status_code})")
-    raise ActionError("The action service did not confirm: it could not be reached. "
-                      "Retry once it is running again.")
+    raise ActionUnreachable("The action service could not be reached, so nothing was sent.")

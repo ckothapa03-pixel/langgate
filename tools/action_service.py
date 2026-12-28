@@ -1,7 +1,8 @@
 """A stand-in order, payment and shipping service for local testing. It moves no money.
 
 It shows what a real service must do: check the signature, and never act twice
-on the same Idempotency-Key.
+on the same Idempotency-Key. It also answers GET /status/<key>, so LangGate can confirm an
+outcome it did not hear back about.
 """
 import hashlib
 import hmac
@@ -9,6 +10,7 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 SECRET = os.getenv("ACTION_SECRET", "")
 done: dict[str, str] = {}  # key -> reference. A real service keeps this in its database.
@@ -30,6 +32,9 @@ def find_order(order_id: str) -> dict | None:
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         order = find_order(self.path.removeprefix("/orders/")) if self.path.startswith("/orders/") else None
+        if self.path.startswith("/status/"):  # lets LangGate confirm an outcome by itself
+            key = unquote(self.path.removeprefix("/status/"))
+            order = {"state": "DONE", "reference": done[key]} if key in done else {"state": "NOT_FOUND"}
         if not signed(self.headers, self.path.encode()):
             self.send_response(401)
         elif order is None:

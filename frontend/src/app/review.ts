@@ -120,7 +120,11 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
 
     @if (!open()) {
       <p>
-        <b>{{ request().status }}</b> by {{ request().decided_by ?? '...' }}
+        @if (request().status === 'RESUMING') {
+          <b>Approved</b>, not carried out yet
+        } @else {
+          <b>{{ request().status }}</b> by {{ request().decided_by ?? '...' }}
+        }
         @if (request().decision_reason) {
           : {{ request().decision_reason }}
         }

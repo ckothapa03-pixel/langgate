@@ -89,6 +89,8 @@ export interface OrderInfo {
 export interface Agent {
   name: string;
   min_risk: string;
+  expires_at: number | null; // seconds since 1970
+  tools: string[];
   active: boolean;
   created_by: string;
   created_at: string;
@@ -197,6 +199,10 @@ export class ApiService {
 
   setAgentRisk(name: string, min_risk: string) {
     return this.http.post(`/api/v1/agents/${encodeURIComponent(name)}/min-risk`, { min_risk });
+  }
+
+  setAgentLimits(name: string, tools: string[], expires_in_days: number | null) {
+    return this.http.put(`/api/v1/agents/${encodeURIComponent(name)}/limits`, { tools, expires_in_days });
   }
 
   disableAgent(name: string) {

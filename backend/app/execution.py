@@ -12,7 +12,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from langgraph.types import Command
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, or_, select, update
 
 from . import actions, audit, events, notify, stop, telemetry
 from .auth import require
@@ -23,6 +23,16 @@ ONCE_PER_ORDER = ("issue_refund", "send_replacement")
 LEASE_SECONDS = float(os.getenv("STUCK_AFTER_SECONDS", "120"))
 log = logging.getLogger("langgate.execution")
 router = APIRouter(prefix="/api/v1/requests", tags=["Execution"])
+
+
+def max_attempts() -> int:
+    return int(os.getenv("EXEC_MAX_ATTEMPTS") or 5)
+
+
+def retry_delay(attempts: int) -> float:
+    """30s, 60s, 120s and so on, never more than an hour."""
+    base = float(os.getenv("EXEC_RETRY_SECONDS") or 30)
+    return min(base * 2 ** (attempts - 1), 3600)
 
 
 class Unconfirmed(Exception):
@@ -50,8 +60,10 @@ async def take(sessions, request_id: str) -> ExecutionJob | None:
     async with sessions() as db:
         result = await db.execute(
             update(ExecutionJob)
-            .where(ExecutionJob.request_id == request_id, ExecutionJob.lease_until <= now)
-            .values(lease_until=now + LEASE_SECONDS, attempts=ExecutionJob.attempts + 1))
+            .where(ExecutionJob.request_id == request_id, ExecutionJob.lease_until <= now,
+                   or_(ExecutionJob.next_try.is_(None), ExecutionJob.next_try <= now))
+            .values(lease_until=now + LEASE_SECONDS, attempts=ExecutionJob.attempts + 1,
+                    next_try=None))
         await db.commit()
         if result.rowcount != 1:
             return None
@@ -85,7 +97,7 @@ async def heartbeat(sessions, job: ExecutionJob):
 
 async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
                  event: str, actor: str, note: str | None = None, after: dict | None = None,
-                 expected: tuple = ("RESUMING",)):
+                 expected: tuple = ("RESUMING",), nothing_sent: bool = False):
     """Save the outcome, its audit record and the clean-up together."""
     async with audit.transaction(state.sessions) as db:
         if expected == ("RESUMING",):  # a worker reporting: it must still hold the job
@@ -100,7 +112,8 @@ async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
             update(HITLRequest)
             .where(HITLRequest.id == row.id, HITLRequest.status.in_(expected))
             .values(status=status,
-                    execution_status=execution_status(row, job.decision, status),
+                    execution_status=("DEAD_LETTER" if status == "UNKNOWN" and nothing_sent
+                                      else execution_status(row, job.decision, status)),
                     final_args=None if job.decision == "REJECT" else job.final_args,
                     decided_by=job.reviewer, decision_reason=job.reason, decided_at=now_iso()))
         if result.rowcount != 1:
@@ -111,6 +124,9 @@ async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
             .where(ExecutionAttempt.request_id == row.id, ExecutionAttempt.finished_at.is_(None))
             .values(finished_at=now_iso(), note=note or "",
                     outcome={"FAILED": "NOT_DONE", "UNKNOWN": "UNKNOWN"}.get(status, "DONE")))
+        if status == "UNKNOWN" and not nothing_sent:
+            await db.execute(update(ExecutionJob).where(ExecutionJob.request_id == row.id)
+                             .values(uncertain=True))
         if status != "UNKNOWN":  # an unknown one keeps its job, so it can be retried
             await db.execute(delete(ExecutionJob).where(ExecutionJob.request_id == row.id))
         if status == "FAILED":  # nothing happened, so the order is free again
@@ -122,6 +138,65 @@ async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
     if status == "UNKNOWN":
         await notify.alert(state.sessions, "OUTCOME_UNKNOWN", row)
     return True
+
+
+async def schedule_retry(state, row: HITLRequest, job: ExecutionJob, note: str) -> float | None:
+    """Put a job that sent nothing back in the queue. Returns the wait, or None if taken over."""
+    wait = retry_delay(job.attempts)
+    async with audit.transaction(state.sessions) as db:
+        held = await db.execute(
+            update(ExecutionJob)
+            .where(ExecutionJob.request_id == row.id, ExecutionJob.attempts == job.attempts)
+            .values(lease_until=0, next_try=time.time() + wait))
+        if held.rowcount != 1:
+            return None
+        await db.execute(update(HITLRequest).where(HITLRequest.id == row.id)
+                         .values(execution_status="RETRY_SCHEDULED"))
+        await db.execute(
+            update(ExecutionAttempt)
+            .where(ExecutionAttempt.request_id == row.id, ExecutionAttempt.finished_at.is_(None))
+            .values(finished_at=now_iso(), outcome="NOT_DONE", note=note))
+        await audit.add(db, request_id=row.id, thread_id=row.thread_id,
+                        event_type="RETRY_SCHEDULED", actor_id="SYSTEM", reason=note)
+        await db.commit()
+    await events.publish(state.broker, "REQUEST_UPDATED", row.id)
+    return wait
+
+
+async def retry_due(state):
+    """Run the retries whose time has come. Held back while the emergency stop is on."""
+    if await stop.active(state.sessions):
+        return
+    now = time.time()
+    async with state.sessions() as db:
+        due = (await db.scalars(select(ExecutionJob.request_id).where(
+            ExecutionJob.next_try <= now, ExecutionJob.lease_until <= now))).all()
+    for request_id in due:
+        try:
+            await run(state, request_id)
+        except Unconfirmed:
+            pass  # already saved: scheduled again, or waiting for a person
+        except Exception:
+            log.exception("Retry of %s failed", request_id)
+
+
+async def reconcile(state):
+    """Settle unknown outcomes that the payment or shipping service can confirm."""
+    if not actions.status_check_enabled():
+        return
+    async with state.sessions() as db:
+        pairs = (await db.execute(
+            select(HITLRequest, ExecutionJob)
+            .join(ExecutionJob, ExecutionJob.request_id == HITLRequest.id)
+            .where(HITLRequest.status == "UNKNOWN",
+                   HITLRequest.workflow_name != "external_action_v1")
+            .order_by(func.random()).limit(20))).all()  # so none is starved by the others
+    for row, job in pairs:
+        reference = await asyncio.to_thread(actions.lookup, f"{row.thread_id}:{row.tool_name}")
+        if reference:
+            await settle(state, row, job, EVENTS[job.decision], event="RECONCILED", actor="SYSTEM",
+                         note=f"The service confirmed it (reference {reference})",
+                         expected=("UNKNOWN",))
 
 
 async def run(state, request_id: str) -> dict | None:
@@ -157,11 +232,21 @@ async def run(state, request_id: str) -> dict | None:
         known = isinstance(exc, actions.ActionError)
         nothing_ran = isinstance(exc, actions.ActionRefused) or job.decision == "REJECT"
         status = "FAILED" if nothing_ran else "UNKNOWN"
+        # Nothing was sent, and no earlier try could have been: safe to deal with automatically.
+        unsent = (isinstance(exc, actions.ActionUnreachable) and not job.uncertain
+                  and job.decision != "REJECT")
+        if unsent and job.attempts < max_attempts():
+            wait = await schedule_retry(state, row, job, str(exc))
+            if wait is not None:
+                raise Unconfirmed(f"{exc} LangGate will try again in {int(wait)} seconds.", "QUEUED")
         message = str(exc) if known else (
             "The workflow stopped unexpectedly. Check whether the action ran.")
         if not known:
             log.exception("Execution of %s failed", row.id)
-        await settle(state, row, job, status, event=status, actor="SYSTEM", note=message)
+        if unsent:  # the dead-letter queue: kept, with its job, until an admin decides
+            message = f"{exc} Gave up after {job.attempts} tries."
+        await settle(state, row, job, status, event="DEAD_LETTER" if unsent else status,
+                     actor="SYSTEM", note=message, nothing_sent=unsent)
         raise Unconfirmed(message, status if known else "ERROR")
     finally:
         beat.cancel()
@@ -172,6 +257,8 @@ async def run(state, request_id: str) -> dict | None:
 
 async def recover_job(state, row: HITLRequest, job: ExecutionJob):
     """For a job whose server stopped."""
+    if job.next_try is not None:  # waiting for its next try, which retry_due handles
+        return
     if job.attempts == 0:  # never started, so nothing can have run
         try:
             await run(state, row.id)
@@ -208,7 +295,10 @@ async def resolve(request_id: str, body: Resolution, request: Request,
         job = await db.get(ExecutionJob, request_id)
     if not row:
         raise HTTPException(404, "Request not found")
-    if row.status != "UNKNOWN":
+    # A scheduled retry can be called off, for example during an emergency stop.
+    waiting = (row.status == "RESUMING" and job is not None and job.next_try is not None
+               and body.outcome == "NOT_DONE")
+    if row.status != "UNKNOWN" and not waiting:
         raise HTTPException(409, "Only a request with an unknown outcome can be resolved")
     reason = body.reason.strip()
     if not reason:
@@ -243,7 +333,8 @@ async def resolve(request_id: str, body: Resolution, request: Request,
         note = f"{reason} (reference {body.reference.strip()})" if done else reason
         saved = await settle(state, row, stand_in, EVENTS[decision] if done else "FAILED",
                              event="CONFIRMED_DONE" if done else "CONFIRMED_NOT_DONE",
-                             actor=admin, note=note, expected=("UNKNOWN",))
+                             actor=admin, note=note,
+                             expected=("RESUMING",) if waiting else ("UNKNOWN",))
         if not saved:
             raise HTTPException(409, "Someone else is resolving this")
     async with state.sessions() as db:

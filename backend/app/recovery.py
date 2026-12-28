@@ -89,6 +89,8 @@ async def run(state):
     while True:
         try:
             await sweep(state, first_seen)
+            await execution.retry_due(state)
+            await execution.reconcile(state)
             await sla.sweep(state)
             await notify.send_due(state.sessions)
         except Exception:
