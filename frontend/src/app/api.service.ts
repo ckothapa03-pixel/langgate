@@ -127,6 +127,7 @@ export interface Checkpoint {
 export interface GraphNode {
   id: string;
   state: 'done' | 'paused' | 'pending' | 'rejected';
+  text: string | null;
 }
 
 export interface Decision {

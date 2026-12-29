@@ -162,3 +162,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .track .boom { left: calc(50% - 3px); }
 .pill.APPROVED, .pill.EDITED { color: var(--go); border-color: var(--go); }
 .pill.REJECTED, .pill.FAILED, .pill.EXPIRED, .pill.UNKNOWN { color: var(--stop); border-color: var(--stop); }
+.track .gate.done small, .track li.done:last-child small { color: var(--go); font-weight: 600; }
+.track .rejected small { font-weight: 600; }
+.track li:last-child.paused small { color: var(--amber); }

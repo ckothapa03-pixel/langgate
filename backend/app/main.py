@@ -124,6 +124,27 @@ def new_thread_id() -> str:
     return f"thr_{uuid.uuid4().hex[:12]}"
 
 
+def track_ends(row) -> tuple[tuple[str, str], tuple[str, str]]:
+    """What the gate and the last step show: the decision, then what happened to the action."""
+    status, action = row.status, row.execution_status
+    not_run = ("rejected", "Not run")
+    if status == "PENDING":
+        return ("paused", "Waiting"), ("pending", "Not yet")
+    if status in ("REJECTED", "EXPIRED"):
+        return ("rejected", status.title()), not_run
+    if action == "NOT_RUN" and status == "FAILED":
+        return ("rejected", "Failed"), not_run
+    if action == "NOT_RUN" and status == "RESUMING":  # a rejection or expiry being recorded
+        return ("paused", "Being recorded"), ("pending", "Not yet")
+    # Everything else was approved, whatever happened afterwards.
+    ends = {"DONE": ("done", "Done"), "FAILED": ("rejected", "Failed"),
+            "UNKNOWN": ("paused", "Not confirmed"), "DEAD_LETTER": not_run,
+            "WAITING_FOR_AGENT": ("paused", "Waiting for agent"),
+            "RETRY_SCHEDULED": ("paused", "Will retry"), "RUNNING": ("pending", "Running")}
+    approved = "Approved with changes" if status == "EDITED" else "Approved"
+    return ("done", approved), ends.get(action, ("pending", "Not yet"))
+
+
 def create_app(data_dir: str | None = None) -> FastAPI:
     data_dir = data_dir or os.getenv("LANGGATE_DATA", ".")
 
@@ -329,27 +350,19 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         config = {"configurable": {"thread_id": row.thread_id}}
         history = [s async for s in graph.aget_state_history(config)]  # newest first
         visited = {name for snapshot in history for name in snapshot.next}
-        finished = row.status not in ("PENDING", "RESUMING", "UNKNOWN")
-        gate = {"APPROVED": "done", "EDITED": "done", "REJECTED": "rejected",
-                "FAILED": "rejected", "EXPIRED": "rejected"}.get(row.status, "paused")
-        if row.execution_status == "RETRY_SCHEDULED":
-            gate = "done"
+        gate, end = track_ends(row)
 
-        def state(name: str) -> str:
+        def node(name: str) -> dict:
             if name == row.node_name:
-                return gate
+                return {"id": name, "state": gate[0], "text": gate[1]}
             if name == "__end__":
-                if gate == "rejected":  # rejected, expired or failed: nothing ran
-                    return "rejected"
-                if row.execution_status == "WAITING_FOR_AGENT":
-                    return "paused"
-                return "done" if finished else "pending"
-            return "done" if name in visited else "pending"
+                return {"id": name, "state": end[0], "text": end[1]}
+            return {"id": name, "state": "done" if name in visited else "pending", "text": None}
 
         drawing = graph.get_graph()
         # Leave out the approval step of the branch this run did not take.
         hidden = {n for n in drawing.nodes if n.endswith("gate_node") and n != row.node_name}
-        return {"nodes": [{"id": n, "state": state(n)} for n in drawing.nodes if n not in hidden],
+        return {"nodes": [node(n) for n in drawing.nodes if n not in hidden],
                 "edges": [{"source": e.source, "target": e.target} for e in drawing.edges
                           if not {e.source, e.target} & hidden]}
 

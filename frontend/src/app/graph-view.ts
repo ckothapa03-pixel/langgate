@@ -15,7 +15,7 @@ import { ApiService, GraphNode } from './api.service';
             <span class="dot" aria-hidden="true"></span>
           }
           <b>{{ label(node.id) }}</b>
-          <small>{{ stateName(node.id, node.state) }}</small>
+          <small>{{ node.text ?? stateName(node.state) }}</small>
         </li>
       }
     </ol>
@@ -44,15 +44,14 @@ export class GraphView {
   label(id: string) {
     if (this.isGate(id)) return 'Approval gate';
     if (id.includes('start')) return 'Received';
-    if (id.includes('end')) return 'Finished';
+    if (id.includes('end')) return 'Action';
     if (id === 'propose_refund') return 'Proposed';
     const words = id.replace(/_node$/, '').replace(/_/g, ' ');
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
-  stateName(id: string, state: string) {
-    if (id.includes('end') && state === 'rejected') return 'Not run';
-    if (id.includes('end') && state === 'paused') return 'Waiting for agent';
+  // The server words the gate and the last step; this covers the plain steps before them.
+  stateName(state: string) {
     const names: Record<string, string> = { done: 'Done', paused: 'Waiting', pending: 'Not yet', rejected: 'Stopped' };
     return names[state] ?? state;
   }

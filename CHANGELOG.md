@@ -3,6 +3,7 @@
 ## 1.0.0 (not released yet)
 - Closed requests read as a record: status, who decided, when, why and whether the action ran.
   A rejected or expired request no longer shows as finished in green
+- The track shows the decision under the gate, and a last step "Action" shows what happened
 - When the action service cannot be reached, LangGate retries with growing waits, then keeps the
   request in a dead-letter state for an admin
 - Unknown outcomes can be confirmed by asking the action service

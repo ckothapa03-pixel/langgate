@@ -215,3 +215,24 @@ def test_the_track_does_not_show_a_rejected_request_as_finished(client):  # noqa
     decide(client, rid, "REJECT", reason="No")
     nodes = client.get(f"/api/v1/requests/{rid}/graph", headers=ADMIN).json()["nodes"]
     assert {n["id"]: n["state"] for n in nodes}["__end__"] == "rejected"
+
+
+@pytest.mark.parametrize("status, action, gate, end", [
+    ("PENDING", "NOT_RUN", "Waiting", "Not yet"),
+    ("APPROVED", "DONE", "Approved", "Done"),
+    ("EDITED", "DONE", "Approved with changes", "Done"),
+    ("APPROVED", "WAITING_FOR_AGENT", "Approved", "Waiting for agent"),
+    ("APPROVED", "FAILED", "Approved", "Failed"),
+    ("FAILED", "FAILED", "Approved", "Failed"),
+    ("UNKNOWN", "UNKNOWN", "Approved", "Not confirmed"),
+    ("UNKNOWN", "DEAD_LETTER", "Approved", "Not run"),
+    ("RESUMING", "RETRY_SCHEDULED", "Approved", "Will retry"),
+    ("RESUMING", "NOT_RUN", "Being recorded", "Not yet"),
+    ("REJECTED", "NOT_RUN", "Rejected", "Not run"),
+    ("EXPIRED", "NOT_RUN", "Expired", "Not run"),
+])
+def test_the_track_shows_the_decision_and_then_the_action(status, action, gate, end):
+    from types import SimpleNamespace
+    from app.main import track_ends
+    shown = track_ends(SimpleNamespace(status=status, execution_status=action))
+    assert (shown[0][1], shown[1][1]) == (gate, end)
