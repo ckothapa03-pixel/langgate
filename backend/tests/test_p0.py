@@ -208,3 +208,10 @@ def test_secrets_from_files(tmp_path, monkeypatch):
     assert os.environ["ACTION_SECRET"] == "from-a-file"
     with pytest.raises(RuntimeError):
         filesecrets.load()  # both set
+
+
+def test_the_track_does_not_show_a_rejected_request_as_finished(client):  # noqa: F811
+    rid = start(client)
+    decide(client, rid, "REJECT", reason="No")
+    nodes = client.get(f"/api/v1/requests/{rid}/graph", headers=ADMIN).json()["nodes"]
+    assert {n["id"]: n["state"] for n in nodes}["__end__"] == "rejected"

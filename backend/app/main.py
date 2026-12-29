@@ -339,6 +339,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             if name == row.node_name:
                 return gate
             if name == "__end__":
+                if gate == "rejected":  # rejected, expired or failed: nothing ran
+                    return "rejected"
+                if row.execution_status == "WAITING_FOR_AGENT":
+                    return "paused"
                 return "done" if finished else "pending"
             return "done" if name in visited else "pending"
 

@@ -41,6 +41,8 @@ export interface HitlRequest {
   workflow_name: string;
   decision_reason: string | null;
   decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
   sla_deadline: string;
   escalated_at: string | null;
   execution_status: string;

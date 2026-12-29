@@ -30,7 +30,7 @@ export function fieldsOf(schema: HitlRequest['args_json_schema']): Field[] {
       else if (s.format === 'date') kind = 'date';
       else if (s.type === 'array') kind = resolve(s.items ?? {}).type === 'string' ? 'list' : 'json';
       else if (s.type === 'object') kind = 'json';
-      return [{ key: at.join('.'), path: at, label: titles.join(' / '), kind, options: s.enum ?? [] }];
+      return [{ key: at.join('.'), path: at, label: titles.join(' / ').replace(/\bId\b/g, 'ID'), kind, options: s.enum ?? [] }];
     });
   return walk(schema.properties, [], []);
 }

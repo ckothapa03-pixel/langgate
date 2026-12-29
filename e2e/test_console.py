@@ -192,7 +192,9 @@ def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
     admin.click("button:text-is('Approve')")
     expect(admin.locator("p.message")).to_contain_text("Done:")
     admin.locator("button.item.done", has_text="E2E-1004").first.click()
-    expect(admin.locator("p.execution")).to_contain_text("Done")
+    expect(admin.locator("dd.execution")).to_contain_text("Done")
+    expect(admin.locator("app-review .pill.APPROVED")).to_be_visible()
+    expect(admin.locator("app-review").get_by_text("Edit as JSON")).to_have_count(0)
     expect(admin.locator("app-review")).to_contain_text("Execution attempts")
     assert accessibility_problems(admin) == [], "attempts"
 

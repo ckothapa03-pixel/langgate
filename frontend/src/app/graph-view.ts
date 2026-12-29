@@ -15,7 +15,7 @@ import { ApiService, GraphNode } from './api.service';
             <span class="dot" aria-hidden="true"></span>
           }
           <b>{{ label(node.id) }}</b>
-          <small>{{ stateName(node.state) }}</small>
+          <small>{{ stateName(node.id, node.state) }}</small>
         </li>
       }
     </ol>
@@ -23,7 +23,7 @@ import { ApiService, GraphNode } from './api.service';
 })
 export class GraphView {
   readonly requestId = input.required<string>();
-  readonly status = input.required<string>(); // reload when this changes
+  readonly status = input.required<string>(); // reload when this changes (status and action)
 
   private api = inject(ApiService);
   readonly nodes = signal<GraphNode[]>([]);
@@ -50,7 +50,9 @@ export class GraphView {
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
-  stateName(state: string) {
+  stateName(id: string, state: string) {
+    if (id.includes('end') && state === 'rejected') return 'Not run';
+    if (id.includes('end') && state === 'paused') return 'Waiting for agent';
     const names: Record<string, string> = { done: 'Done', paused: 'Waiting', pending: 'Not yet', rejected: 'Stopped' };
     return names[state] ?? state;
   }

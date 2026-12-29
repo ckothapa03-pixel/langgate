@@ -141,7 +141,7 @@ def test_graph_shows_where_the_run_is(client):
     assert states(rid) == ["done", "done", "done", "done"]
     rid = start(client)
     decide(client, rid, "REJECT", reason="no")
-    assert states(rid) == ["done", "done", "rejected", "done"]
+    assert states(rid) == ["done", "done", "rejected", "rejected"]
 
 
 def test_cap_applies_to_plain_approval_but_reject_still_works(client):

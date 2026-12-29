@@ -15,10 +15,29 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
     <h2 class="title">{{ request().summary }}</h2>
     <p class="meta">
       <span class="pill" [class]="'pill ' + request().risk_level">{{ request().risk_level }} risk</span>
-      @if (request().assigned_role; as role) {
+      @if (!open()) {
+        <span class="pill" [class]="'pill ' + request().status">{{ statusName() }}</span>
+      } @else if (request().assigned_role; as role) {
         <span class="pill">Needs {{ role.replace('_', ' ').toLowerCase() }}</span>
       }
     </p>
+
+    <dl class="order" aria-label="Request record">
+      <div><dt>Received</dt><dd>{{ request().created_at | date: 'dd MMM, HH:mm' }}</dd></div>
+      @if (!open()) {
+        @if (request().decided_at) {
+          <div><dt>Decided</dt><dd>{{ request().decided_at | date: 'dd MMM, HH:mm' }}</dd></div>
+          <div><dt>Decided by</dt><dd>{{ request().decided_by === 'SYSTEM' ? 'The system' : request().decided_by }}</dd></div>
+        }
+        @if (request().decision_reason) {
+          <div><dt>Reason</dt><dd>{{ request().decision_reason }}</dd></div>
+        }
+        <div>
+          <dt>Action</dt>
+          <dd class="execution" [class]="'execution ' + request().execution_status">{{ label(request().execution_status) }}</dd>
+        </div>
+      }
+    </dl>
 
     @if (request().context_snapshot.order; as order) {
       <dl class="order" aria-label="Order details">
@@ -39,7 +58,7 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
     } @else if (request().context_snapshot.agent) {
       <p class="why">
         <b>Sent by {{ request().context_snapshot.agent }}.</b>
-        {{ request().context_snapshot.agent_reason }}
+        {{ sentence(request().context_snapshot.agent_reason) }}
       </p>
     } @else {
       <p class="why">This order was not checked: no order system is connected.</p>
@@ -50,10 +69,12 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
       <p class="why"><b>Why the assistant proposed this.</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>
     }
 
-    <label class="rawswitch">
-      <span>Edit as JSON</span>
-      <input #raw type="checkbox" (change)="toggleRaw(raw.checked)" />
-    </label>
+    @if (open() && auth.canDecide()) {
+      <label class="rawswitch">
+        <span>Edit as JSON</span>
+        <input #raw type="checkbox" (change)="toggleRaw(raw.checked)" />
+      </label>
+    }
 
     @if (rawText() !== null) {
       <textarea
@@ -65,7 +86,15 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
       ></textarea>
     }
 
-    <form class="fields" [formGroup]="form" [hidden]="rawText() !== null">
+    @if (!open()) {
+      <dl class="order" aria-label="Values">
+        @for (field of fields; track field.key) {
+          <div><dt>{{ field.label }}</dt><dd>{{ display(field) }}</dd></div>
+        }
+      </dl>
+    }
+
+    <form class="fields" [formGroup]="form" [hidden]="!open() || rawText() !== null">
       @for (field of fields; track field.key) {
         <label>
           <span>{{ field.label }}@if (form.controls[field.key].disabled) { <i class="lock">locked</i> }</span>
@@ -98,7 +127,7 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
       }
     </form>
 
-    @if (rawText() === null) {
+    @if (rawText() === null && hasChanges() && !stopped()) {
       <h3>Before and after</h3>
       <table>
         <tr>
@@ -110,28 +139,13 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
           <tr [class.changed]="changed(field)">
             <td>{{ field.label }}</td>
             <td>{{ proposed(field) }}</td>
-            <td>
-              {{ ['REJECTED', 'EXPIRED'].includes(request().status) ? 'not executed' : value(field.key) }}
-            </td>
+            <td>{{ value(field.key) }}</td>
           </tr>
         }
       </table>
     }
 
     @if (!open()) {
-      <p>
-        @if (request().status === 'RESUMING') {
-          <b>Approved</b>, not carried out yet
-        } @else {
-          <b>{{ request().status }}</b> by {{ request().decided_by ?? '...' }}
-        }
-        @if (request().decision_reason) {
-          : {{ request().decision_reason }}
-        }
-      </p>
-      <p class="execution" [class]="'execution ' + request().execution_status">
-        Action: <b>{{ label(request().execution_status) }}</b>
-      </p>
       @if (attempts().length) {
         <h3>Execution attempts</h3>
         <table>
@@ -206,6 +220,33 @@ export class Review implements OnInit {
         control.disable();
       }
     }
+  }
+
+  statusName() {
+    const names: Record<string, string> = {
+      RESUMING: 'Approved, not carried out yet', APPROVED: 'Approved', EDITED: 'Approved with changes',
+      REJECTED: 'Rejected', EXPIRED: 'Expired', FAILED: 'Failed', UNKNOWN: 'Not confirmed',
+    };
+    return names[this.request().status] ?? this.request().status;
+  }
+
+  stopped() {
+    return ['REJECTED', 'EXPIRED'].includes(this.request().status);
+  }
+
+  sentence(text?: string) {
+    const t = (text ?? '').trim();
+    return !t || /[.!?]$/.test(t) ? t : t + '.';
+  }
+
+  // A closed request is a record, so it reads as text and not as a form.
+  display(field: Field): string {
+    const v = this.value(field.key);
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    if (field.key.includes('amount') && !field.key.includes('minor') && v !== null && v !== '') {
+      return Number(v).toFixed(2);
+    }
+    return Array.isArray(v) ? v.join(', ') : String(v ?? '');
   }
 
   outcome(value: string | null) {

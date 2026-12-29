@@ -1,4 +1,5 @@
 // The page: side menu, the queue, and the request being reviewed.
+import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
 import { Agents } from './agents';
@@ -21,7 +22,7 @@ import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents, Reports],
+  imports: [DatePipe, Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents, Reports],
   template: `
     @if (auth.user(); as user) {
     <div class="shell">
@@ -79,8 +80,8 @@ import { Users } from './users';
             <div>
               <h1>Approval queue</h1>
               <p>
-                <b class="num">{{ pending().length }}{{ morePending() ? '+' : '' }}</b> waiting,
-                <b class="num stop">{{ urgent() }}</b> high risk,
+                <b class="num">{{ pending().length }}{{ morePending() ? '+' : '' }}</b> pending,
+                <b class="num stop">{{ urgent() }}</b> of them high risk,
                 <b class="num amber">{{ unknown().length }}</b> to check
               </p>
             </div>
@@ -147,6 +148,7 @@ import { Users } from './users';
                   <b>{{ r.summary }}</b>
                   <small>
                     <span class="status" [class]="'status ' + r.status">{{ r.status }}</span>
+                    <span>{{ r.decided_at | date: 'dd MMM, HH:mm' }}</span>
                     @if (r.status === 'APPROVED' || r.status === 'EDITED') {
                       <span>{{ actionState(r.execution_status) }}</span>
                     }
@@ -178,7 +180,7 @@ import { Users } from './users';
                     }
                   </p>
                 }
-                <app-graph [requestId]="r.id" [status]="statusOf(r)" />
+                <app-graph [requestId]="r.id" [status]="statusOf(r) + r.execution_status" />
                 @if (statusOf(r) === 'UNKNOWN' && auth.user()?.role === 'ADMIN') {
                   <app-resolve [request]="r" (done)="finished($event)" />
                 }

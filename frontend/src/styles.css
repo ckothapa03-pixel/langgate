@@ -157,3 +157,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .limits { display: flex; flex-wrap: wrap; gap: 6px; }
 .limits input[type='number'] { width: 7rem; }
+.rejected .dot { border-color: var(--stop); background: var(--stop); }
+.paused .dot { border-color: var(--amber); }
+.track .boom { left: calc(50% - 3px); }
+.pill.APPROVED, .pill.EDITED { color: var(--go); border-color: var(--go); }
+.pill.REJECTED, .pill.FAILED, .pill.EXPIRED, .pill.UNKNOWN { color: var(--stop); border-color: var(--stop); }

@@ -4,7 +4,7 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
 @Component({
   selector: 'app-queue-filters',
   template: `
-    <input #q class="search" type="search" aria-label="Search" placeholder="Search order number or words" (input)="later('q', q.value)" />
+    <input #q class="search" type="search" aria-label="Search" placeholder="Search by order number or title" (input)="later('q', q.value)" />
     <details>
       <summary>Sort and filter</summary>
     <label>
