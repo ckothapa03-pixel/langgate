@@ -205,6 +205,7 @@ class Account(Tenant, Base):
     __tablename__ = "users"
 
     username: Mapped[str] = mapped_column(String(128), primary_key=True)
+    full_name: Mapped[str | None] = mapped_column(String(120), default=None)  # migration 0021
     role: Mapped[str] = mapped_column(String(16))
     password_salt: Mapped[str] = mapped_column(String(32))
     password_hash: Mapped[str] = mapped_column(String(128))
@@ -254,6 +255,11 @@ class Organization(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
+    # Onboarding details (migration 0021).
+    slug: Mapped[str | None] = mapped_column(String(50), default=None, unique=True, index=True)
+    type: Mapped[str | None] = mapped_column(String(40), default=None)
+    team_size: Mapped[str | None] = mapped_column(String(20), default=None)
+    workspace: Mapped[str | None] = mapped_column(String(80), default=None)
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
 
 

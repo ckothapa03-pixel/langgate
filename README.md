@@ -8,6 +8,10 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 **Stack:** Python, LangGraph, FastAPI, PostgreSQL / SQLite, Redis, Angular, Docker
 
 ## Screenshots
+**Sign up:** create an account, confirm the email, set up your organization.
+
+![Sign-up page](docs/screenshots/signup.png)
+
 **Review:** the order's details, the agent's proposal, and your version before and after.
 
 ![Review screen](docs/screenshots/review.png)
@@ -72,10 +76,13 @@ One installation can serve several organizations, each with its own requests, ag
 users, reports and audit entries. Existing data belongs to the first organization.
 
 - **Invite:** an admin opens Users and invites by email. The link works once, for 24 hours.
-- **Sign up:** set `ALLOW_SIGNUP=true` to show "Create an organization" on the sign-in page.
+- **Sign up:** set `ALLOW_SIGNUP=true` to open the "Create your account" page. After confirming the
+  email address, the person sets up the organization (name, slug, type, team size, workspace).
 - **Links:** set `APP_URL` to the address people open, and `SMTP_HOST` to send the emails. Without
   a mail server in development the link is written to the API log
   (`docker compose -f deploy/docker-compose.yml logs api`).
+
+- **Google and GitHub:** the buttons appear once their keys are set (see `docs/OPERATIONS.md`).
 
 Limits today: the built-in refund, replacement, visit and AI requests, and the alerts, work for the
 first organization only. Other organizations send requests through their own agents. Keep sign-up

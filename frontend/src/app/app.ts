@@ -1,6 +1,7 @@
 // The page: side menu, the queue, and the request being reviewed.
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { Router, RouterOutlet } from '@angular/router';
 import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
 import { Agents } from './agents';
 import { ApiService, EmergencyStop, HitlRequest } from './api.service';
@@ -10,7 +11,6 @@ import { EventsService } from './events.service';
 import { executionLabel } from './execution-state';
 import { GraphView } from './graph-view';
 import { History } from './history';
-import { Login } from './login';
 import { NewRequest } from './new-request';
 import { Password } from './password';
 import { QueueFilters } from './queue-filters';
@@ -22,12 +22,12 @@ import { Users } from './users';
 
 @Component({
   selector: 'app-root',
-  imports: [DatePipe, Review, Login, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents, Reports],
+  imports: [DatePipe, Review, RouterOutlet, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents, Reports],
   template: `
     @if (auth.user(); as user) {
     <div class="shell">
       <nav class="rail" aria-label="Main">
-        <div class="brand"><span class="mark" aria-hidden="true"></span>LangGate</div>
+        <div class="brand"><span class="badge" aria-hidden="true">L</span>LangGate</div>
         <button [class.on]="view() === 'queue'" (click)="view.set('queue')">Queue</button>
         @if (auth.canDecide() || auth.canAudit()) {
           <button [class.on]="view() === 'reports'" (click)="view.set('reports')">Reports</button>
@@ -43,7 +43,7 @@ import { Users } from './users';
         <div class="who">
           <b>{{ user.username }}</b>
           @if (organization(); as org) {
-            <small>{{ org.name }}</small>
+            <small>{{ org.name }}{{ org.workspace ? ' / ' + org.workspace : '' }}</small>
           }
           <small>{{ roleName(user.role) }}</small>
           <button (click)="view.set('password')">Account security</button>
@@ -207,7 +207,7 @@ import { Users } from './users';
       </div>
     </div>
     } @else {
-      <app-login />
+      <router-outlet />
     }
   `,
 })
@@ -227,7 +227,7 @@ export class App {
   readonly stop = signal<EmergencyStop | null>(null);
   readonly actionState = executionLabel;
   readonly creating = signal(false);
-  readonly organization = signal<{ name: string; built_in_workflows: boolean } | null>(null);
+  readonly organization = signal<{ name: string; workspace: string | null; built_in_workflows: boolean } | null>(null);
   readonly urgent = computed(
     () => this.pending().filter((r) => ['HIGH', 'CRITICAL'].includes(r.risk_level)).length,
   );
@@ -257,10 +257,15 @@ export class App {
 
   constructor() {
     // An emailed link opens the confirm or invitation screen, even in a signed-in browser.
-    if (/^#(verify|join)=/.test(location.hash)) this.auth.logout();
+    if (/^\/(verify|join)$/.test(location.pathname) && location.hash) this.auth.logout();
     else this.auth.restore(); // stay signed in after a page reload
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
+    const router = inject(Router);
+    effect(() => {
+      // Signed in: leave the address of whichever signed-out page was open.
+      if (this.username()) untracked(() => router.navigateByUrl('/', { replaceUrl: true }));
+    });
     effect((onCleanup) => {
       // Nothing to listen to until two-step login is set up.
       if (this.username() && !this.auth.user()?.mfa_needed) {

@@ -1,6 +1,9 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- New sign-in, sign-up, organization setup and invitation pages, and a navy and cyan theme
+- Sign in or register with Google or GitHub, once their keys are set
+- Fixed: without Redis, live updates reached only one of an organization's open screens
 - Organizations: anyone can create one (when `ALLOW_SIGNUP=true`), confirm it by email and invite
   people. Each sees only its own requests, agents, policies, users, reports and audit entries
 - Database migration 0020 puts existing data into the first organization

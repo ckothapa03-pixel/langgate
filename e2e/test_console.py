@@ -32,7 +32,7 @@ def signed_in(browser, username):
     page = browser.new_context().new_page()
     page.goto(URL)
     page.fill("input[autocomplete=username]", username)
-    page.fill("input[type=password]", PASSWORD)
+    page.fill("input[autocomplete=current-password]", PASSWORD)
     page.click("button:text-is('Sign in')")
     expect(page.locator("button:text-is('Sign out')")).to_be_visible()
     return page
@@ -221,7 +221,7 @@ def emailed_link(kind):
     """With no mail server, the API writes the link to its log. API_LOG names that file."""
     log = Path(os.environ["API_LOG"])
     for _ in range(50):
-        found = re.findall(rf"http\S+#{kind}=[\w-]+", log.read_text(errors="replace"))
+        found = re.findall(rf"http\S+/{kind}#token=[\w-]+", log.read_text(errors="replace"))
         if found:
             return found[-1]
         time.sleep(0.1)
@@ -236,27 +236,31 @@ def test_a_new_organization_signs_up_invites_and_sees_only_its_own_data(browser)
 
     owner = browser.new_context().new_page()
     owner.goto(URL)
-    owner.click("button:text-is('Create an organization')")
     assert accessibility_problems(owner) == []
-    owner.get_by_label("Your full name").fill("New Owner")
+    owner.click("a:text-is('Create an account')")
+    owner.get_by_label("Full name").fill("New Owner")
     owner.get_by_label("Work email").fill(owner_email)
-    owner.get_by_label("Organization name").fill("Second Company")
     owner.get_by_label("Password", exact=True).fill(password)
-    owner.get_by_label("Password again").fill(password)
-    owner.get_by_role("checkbox").check()
-    owner.click("button:text-is('Send confirmation email')")
+    owner.get_by_label("Confirm password", exact=True).fill(password)
+    owner.locator("#terms").check()
+    assert accessibility_problems(owner) == []
+    owner.click("button:text-is('Create account')")
     expect(owner.locator("p.message")).to_contain_text("Check your email")
 
     owner.goto(emailed_link("verify"))
-    owner.reload()  # an emailed link opens a fresh page
-    owner.click("button:text-is('Confirm and create')")
-    expect(owner.locator("p.message")).to_contain_text("Sign in to Second Company")
+    expect(owner.get_by_text("Email verified")).to_be_visible()
+    owner.get_by_label("Organization name").fill(f"Second Company {stamp}")
+    expect(owner.get_by_label("Organization slug")).to_have_value(f"second-company-{stamp}")
+    owner.get_by_label("Team size").select_option("11-50")
+    assert accessibility_problems(owner) == []
+    owner.click("button:text-is('Create organization')")
+    expect(owner.locator("p.message")).to_contain_text("is ready")
 
     def sign_in(page, username):
         page.get_by_label("Username or work email").fill(username)
-        page.get_by_label("Password").fill(password)
+        page.get_by_label("Password", exact=True).fill(password)
         page.click("button:text-is('Sign in')")
-        expect(page.locator(".who")).to_contain_text("Second Company")
+        expect(page.locator(".who")).to_contain_text(f"Second Company {stamp} / Production")
 
     sign_in(owner, owner_email)
     # Nothing from the first organization, and none of its built-in workflows.
@@ -271,8 +275,13 @@ def test_a_new_organization_signs_up_invites_and_sees_only_its_own_data(browser)
 
     guest = browser.new_context().new_page()
     guest.goto(emailed_link("join"))
+    expect(guest.locator("h1")).to_have_text(f"Join Second Company {stamp}")
+    expect(guest.locator(".invited")).to_contain_text("Approver")
+    expect(guest.get_by_label("Work email")).to_have_value(approver_email)
+    guest.get_by_label("Full name").fill("Alex Approver")
     guest.get_by_label("Password", exact=True).fill(password)
-    guest.get_by_label("Password again").fill(password)
-    guest.click("button:text-is('Join')")
-    expect(guest.locator("p.message")).to_contain_text("Second Company")
+    guest.get_by_label("Confirm password", exact=True).fill(password)
+    assert accessibility_problems(guest) == []
+    guest.click("button:text-is('Accept invitation')")
+    expect(guest.locator("p.message")).to_contain_text("You joined")
     sign_in(guest, approver_email)

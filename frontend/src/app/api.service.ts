@@ -234,7 +234,7 @@ export class ApiService {
   }
 
   organization() {
-    return this.http.get<{ name: string; members: number; built_in_workflows: boolean }>('/api/v1/organization');
+    return this.http.get<{ name: string; members: number; workspace: string | null; built_in_workflows: boolean }>('/api/v1/organization');
   }
 
   invite(email: string, role: string) {

@@ -92,10 +92,12 @@ Keep sign-up closed on a public server until Row-Level Security and an isolation
 - [x] Confirm password, accept terms (link your own with `TERMS_URL` and `PRIVACY_URL`)
 - [x] Invitations by email; sign-up can be switched off
 - [ ] Forgot and reset password
-- [ ] Continue with Google and GitHub; single sign-on per organization
+- [x] Continue with Google and GitHub (needs your OAuth keys; not yet tried against the real services)
+- [ ] Single sign-on per organization (today: one for the installation)
 - [ ] Remember me, list of sessions and devices
 - [ ] Isolated demo without signing in
-- [ ] Onboarding steps after creating: workspace, integrations, agents, tools, policies, employees
+- [x] Organization setup: name, slug, type, team size, one workspace name
+- [ ] Onboarding steps after creating: more workspaces, integrations, agents, tools, policies, employees
 - [ ] Roles: platform super admin, owner, developer, manager, viewer
 - [ ] Organization settings: name, logo, time zone, departments
 - [ ] AI providers per organization: own keys, models, fallbacks, budgets, connection test

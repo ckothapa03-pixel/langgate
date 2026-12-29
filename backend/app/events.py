@@ -72,6 +72,14 @@ def create_broker():
     return RedisBroker(url) if url else MemoryBroker()
 
 
+def for_organization(event: dict | None, org: str) -> dict | None:
+    """The event without its owner, or nothing if it belongs to someone else. Every listener
+    shares the same object, so it is never changed here."""
+    if not event or event.get("org") != org:
+        return None
+    return {key: value for key, value in event.items() if key != "org"}
+
+
 async def publish(broker, event_type: str, request_id: str):
     # A lost notification must never fail an approval that already happened.
     try:

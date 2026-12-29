@@ -22,7 +22,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
-from . import accounts, llm, migrate, secretbox, tenant, users
+from . import accounts, social, llm, migrate, secretbox, tenant, users
 from . import agents, execution, orders, reports, stop
 from .redact import redact
 from . import policies
@@ -186,6 +186,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                            expose_headers=["X-Next-Cursor", "X-Request-ID"])
     app.include_router(auth.router)
     app.include_router(accounts.router)
+    app.include_router(social.router)
     app.include_router(sso.router)
     app.include_router(timetravel.router)
     app.include_router(claims.router)
@@ -503,9 +504,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                     except HTTPException:
                         break
                     # A comment line keeps idle connections open.
-                    if event and event.pop("org", None) != mine:
-                        event = None  # another organization's news stays with them
-                    yield f"data: {json.dumps(event)}\n\n" if event else ": ping\n\n"
+                    news = events.for_organization(event, mine)
+                    yield f"data: {json.dumps(news)}\n\n" if news else ": ping\n\n"
 
         return StreamingResponse(generate(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

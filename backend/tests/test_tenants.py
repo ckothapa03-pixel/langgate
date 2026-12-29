@@ -4,7 +4,7 @@ import re
 import pytest
 from sqlalchemy import select
 
-from app import accounts, auth, tenant
+from app import accounts, auth, events, tenant
 from app.db import AgentKey, HITLRequest
 from test_api import ADMIN, APPROVER, bearer, client, decide, start  # noqa: F401
 
@@ -31,11 +31,16 @@ def sign_in(client, email, password=PASSWORD):  # noqa: F811
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
+def setup(token, organization):
+    return {"token": token, "organization": organization, "slug": organization.lower().replace(" ", "-"),
+            "type": "Company", "team_size": "11-50", "workspace": "Production"}
+
+
 def sign_up(client, mail, email, organization):  # noqa: F811
     body = {"full_name": "Owner", "email": email, "password": PASSWORD,
-            "organization": organization, "accept_terms": True}
+            "accept_terms": True}
     assert client.post("/api/v1/auth/signup", json=body).status_code == 202
-    r = client.post("/api/v1/auth/verify", json={"token": mail[-1][2]})
+    r = client.post("/api/v1/auth/verify", json=setup(mail[-1][2], organization))
     assert r.status_code == 201, r.text
     return sign_in(client, email)
 
@@ -56,16 +61,16 @@ def send(client, agent, external_id="order-1", amount=200):  # noqa: F811
 
 def test_nothing_is_created_until_the_email_is_confirmed(client, mail):  # noqa: F811
     body = {"full_name": "A", "email": "Owner@Acme.test", "password": PASSWORD,
-            "organization": "Acme", "accept_terms": True}
+            "accept_terms": True}
     assert client.post("/api/v1/auth/signup", json={**body, "accept_terms": False}).status_code == 422
     assert client.post("/api/v1/auth/signup", json={**body, "password": "short"}).status_code == 422
     assert client.post("/api/v1/auth/signup", json=body).status_code == 202
     login = {"username": "owner@acme.test", "password": PASSWORD}
     assert client.post("/api/v1/auth/login", json=login).status_code == 401
     token = mail[-1][2]
-    assert client.post("/api/v1/auth/verify", json={"token": "wrong"}).status_code == 400
-    assert client.post("/api/v1/auth/verify", json={"token": token}).status_code == 201
-    assert client.post("/api/v1/auth/verify", json={"token": token}).status_code == 400  # once only
+    assert client.post("/api/v1/auth/verify", json=setup("wrong", "Acme")).status_code == 400
+    assert client.post("/api/v1/auth/verify", json=setup(token, "Acme")).status_code == 201
+    assert client.post("/api/v1/auth/verify", json=setup(token, "Acme")).status_code == 400  # once only
     assert client.post("/api/v1/auth/login", json=login).status_code == 200
     # Signing up again answers the same way, and sends nothing.
     count = len(mail)
@@ -76,7 +81,7 @@ def test_sign_up_is_closed_by_default(client, monkeypatch):  # noqa: F811
     monkeypatch.delenv("ALLOW_SIGNUP")
     assert client.get("/api/v1/auth/signup").json()["enabled"] is False
     assert client.post("/api/v1/auth/signup", json={
-        "full_name": "A", "email": "a@b.test", "password": PASSWORD, "organization": "Bb",
+        "full_name": "A", "email": "a@b.test", "password": PASSWORD,
         "accept_terms": True}).status_code == 403
 
 
@@ -117,7 +122,7 @@ def test_organizations_cannot_see_or_touch_each_others_data(client, mail):  # no
                             json={"active": False}).status_code == 404
         assert client.patch("/api/v1/users/admin", headers=headers,
                             json={"active": False}).status_code == 404
-    assert client.get("/api/v1/organization", headers=a).json() == {
+    assert client.get("/api/v1/organization", headers=a).json() == {"full_name": "Owner", "slug": "acme", "workspace": "Production", 
         "name": "Acme", "members": 1, "built_in_workflows": False}
 
     # A stop, a policy and a disabled agent stay inside one organization.
@@ -187,3 +192,29 @@ def test_a_query_with_no_organization_fails_instead_of_returning_everything(clie
     make_agent(client, ADMIN)
     assert client.portal.call(keys, "default") == ["billing"]
     assert client.portal.call(keys, "someone-else") == []
+
+
+def test_links_can_be_looked_at_without_being_used_and_slugs_are_unique(client, mail):  # noqa: F811
+    admin = sign_up(client, mail, "owner@acme.test", "Acme")
+    body = {"full_name": "B", "email": "b@other.test", "password": PASSWORD, "accept_terms": True}
+    assert client.post("/api/v1/auth/signup", json=body).status_code == 202
+    token = mail[-1][2]
+    for _ in range(2):
+        assert client.post("/api/v1/auth/verify/check", json={"token": token}).json() == {
+            "email": "b@other.test"}
+    assert client.post("/api/v1/auth/verify", json=setup(token, "Acme")).status_code == 409
+    assert client.post("/api/v1/auth/verify", json=setup(token, "Other")).status_code == 201
+
+    client.post("/api/v1/invitations", headers=admin, json={"email": "c@acme.test", "role": "APPROVER"})
+    join = mail[-1][2]
+    assert client.post("/api/v1/auth/invitation", json={"token": join}).json() == {
+        "email": "c@acme.test", "role": "APPROVER", "organization": "Acme"}
+    assert client.post("/api/v1/auth/verify/check", json={"token": join}).status_code == 400
+
+
+def test_every_listener_of_an_organization_gets_the_news_and_no_other_does():
+    event = {"type": "request.created", "request_id": "r1", "org": "default"}
+    wanted = {"type": "request.created", "request_id": "r1"}
+    assert events.for_organization(event, "default") == wanted
+    assert events.for_organization(event, "default") == wanted  # the second screen too
+    assert events.for_organization(event, "someone-else") is None

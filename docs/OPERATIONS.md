@@ -16,7 +16,14 @@
 ## Organizations
 - Leave `ALLOW_SIGNUP` unset on a public server (see `ROADMAP.md`, section 5).
 - `APP_URL` must be the address people open, or emailed links will not work.
-- Back up before upgrading: migration 0020 adds an organization to every record.
+- "Continue with Google": create an OAuth client (type: web application) in Google Cloud Console and
+  set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Authorized redirect URI:
+  `<APP_URL>/api/v1/auth/social/google/callback`
+- "Continue with GitHub": create an OAuth app in GitHub, Settings, Developer settings, and set
+  `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Callback URL:
+  `<APP_URL>/api/v1/auth/social/github/callback`
+- Put these values in `deploy/.env`. Never commit that file.
+- Back up before upgrading: migrations 0020 and 0021 add organizations and their details.
 
 ## Watch
 | Sign | Meaning | Do |

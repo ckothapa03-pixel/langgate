@@ -189,19 +189,99 @@
     }
    }
   },
+  "/api/v1/auth/verify/check": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Check Verification",
+    "description": "The link proves the email address. It stays usable until the organization is set up.",
+    "operationId": "check_verification_api_v1_auth_verify_check_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/invitation": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Invitation",
+    "description": "What the invited person sees before accepting. Only the emailed link opens it.",
+    "operationId": "invitation_api_v1_auth_invitation_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/auth/verify": {
    "post": {
     "tags": [
      "Accounts"
     ],
     "summary": "Verify",
-    "description": "The emailed link was opened: only now is the organization created.",
+    "description": "The emailed link was opened: only now is the organization set up.",
     "operationId": "verify_api_v1_auth_verify_post",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/Token"
+        "$ref": "#/components/schemas/Verify"
        }
       }
      },
@@ -334,6 +414,141 @@
       "HTTPBearer": []
      }
     ]
+   }
+  },
+  "/api/v1/auth/social": {
+   "get": {
+    "tags": [
+     "Auth"
+    ],
+    "summary": "Status",
+    "operationId": "status_api_v1_auth_social_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/social/{provider}/login": {
+   "get": {
+    "tags": [
+     "Auth"
+    ],
+    "summary": "Start",
+    "operationId": "start_api_v1_auth_social__provider__login_get",
+    "parameters": [
+     {
+      "name": "provider",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Provider"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/social/{provider}/callback": {
+   "get": {
+    "tags": [
+     "Auth"
+    ],
+    "summary": "Callback",
+    "operationId": "callback_api_v1_auth_social__provider__callback_get",
+    "parameters": [
+     {
+      "name": "provider",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Provider"
+      }
+     },
+     {
+      "name": "code",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Code"
+      }
+     },
+     {
+      "name": "state",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "State"
+      }
+     },
+     {
+      "name": "langgate_social",
+      "in": "cookie",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Langgate Social"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
    }
   },
   "/api/v1/auth/oidc": {
@@ -2465,6 +2680,12 @@
   "schemas": {
    "Accept": {
     "properties": {
+     "full_name": {
+      "type": "string",
+      "maxLength": 120,
+      "title": "Full Name",
+      "default": ""
+     },
      "token": {
       "type": "string",
       "maxLength": 128,
@@ -3023,12 +3244,6 @@
       "maxLength": 128,
       "title": "Password"
      },
-     "organization": {
-      "type": "string",
-      "maxLength": 120,
-      "minLength": 2,
-      "title": "Organization"
-     },
      "accept_terms": {
       "type": "boolean",
       "title": "Accept Terms"
@@ -3039,7 +3254,6 @@
      "full_name",
      "email",
      "password",
-     "organization",
      "accept_terms"
     ],
     "title": "SignUp"
@@ -3175,6 +3389,54 @@
      "type"
     ],
     "title": "ValidationError"
+   },
+   "Verify": {
+    "properties": {
+     "token": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Token"
+     },
+     "organization": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 2,
+      "title": "Organization"
+     },
+     "slug": {
+      "type": "string",
+      "maxLength": 50,
+      "minLength": 2,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "title": "Slug"
+     },
+     "type": {
+      "type": "string",
+      "pattern": "^(Company|Startup|Agency|Non-profit|Education|Personal)$",
+      "title": "Type"
+     },
+     "team_size": {
+      "type": "string",
+      "pattern": "^(1-10|11-50|51-200|201-1000|1000\\+)$",
+      "title": "Team Size"
+     },
+     "workspace": {
+      "type": "string",
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Workspace"
+     }
+    },
+    "type": "object",
+    "required": [
+     "token",
+     "organization",
+     "slug",
+     "type",
+     "team_size",
+     "workspace"
+    ],
+    "title": "Verify"
    },
    "VisitPayload": {
     "properties": {

@@ -15,6 +15,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 
 from . import audit, auth, notify, policies, ratelimit, settings, tenant
 from .db import Account, Invite, Organization
@@ -44,7 +45,7 @@ def check_password(password: str):
 
 async def send_link(email: str, subject: str, path: str, token: str):
     # The address comes from our own setting, never from the request's Host header.
-    link = f"{os.getenv('APP_URL', 'http://localhost:4200').rstrip('/')}/#{path}={token}"
+    link = f"{os.getenv('APP_URL', 'http://localhost:4200').rstrip('/')}/{path}#token={token}"
     if os.getenv("SMTP_HOST"):
         await asyncio.to_thread(
             notify.send_email, f"{subject}: {link}\n\nThe link works once, for 24 hours.", email, subject)
@@ -68,12 +69,17 @@ async def create_invite(sessions, kind: str, email: str, data: dict) -> str:
     return token
 
 
-async def claim_invite(db, token: str, kind: str) -> Invite:
-    """Take the link out of use. It can only be used once, even if sent twice at once."""
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    row = await db.get(Invite, digest)
+async def find_invite(db, token: str, kind: str) -> Invite:
+    row = await db.get(Invite, hashlib.sha256(token.encode()).hexdigest())
     if not row or row.kind != kind or row.expires_at <= time.time():
         raise HTTPException(400, "This link is wrong, used or too old. Ask for a new one.")
+    return row
+
+
+async def claim_invite(db, token: str, kind: str) -> Invite:
+    """Take the link out of use. It can only be used once, even if sent twice at once."""
+    row = await find_invite(db, token, kind)
+    digest = row.token_hash
     used = await db.execute(delete(Invite).where(Invite.token_hash == digest))
     if used.rowcount != 1:
         raise HTTPException(400, "This link was already used")
@@ -104,7 +110,6 @@ class SignUp(BaseModel):
     full_name: str = Field(min_length=1, max_length=120)
     email: str = Field(max_length=128)
     password: str = Field(max_length=128)
-    organization: str = Field(min_length=2, max_length=120)
     accept_terms: bool
 
 
@@ -116,14 +121,14 @@ async def sign_up(body: SignUp, request: Request):
     check_password(body.password)
     if not body.accept_terms:
         raise HTTPException(422, "Accept the terms and privacy policy to continue")
-    if not body.organization.strip() or not body.full_name.strip():
-        raise HTTPException(422, "Enter your name and your organization's name")
+    if not body.full_name.strip():
+        raise HTTPException(422, "Enter your full name")
     await limit(request, "signup", email)
     fields = await asyncio.to_thread(auth.password_fields, body.password)
     sessions = request.app.state.sessions
     if not await account_exists(sessions, email):
         token = await create_invite(sessions, "signup", email, {
-            "organization": body.organization.strip(), "full_name": body.full_name.strip(), **fields})
+            "full_name": body.full_name.strip(), **fields})
         await send_link(email, "Confirm your email for LangGate", "verify", token)
     return {"message": SENT}
 
@@ -132,11 +137,39 @@ class Token(BaseModel):
     token: str = Field(max_length=128)
 
 
-@router.post("/auth/verify", status_code=201)
-async def verify(body: Token, request: Request):
-    """The emailed link was opened: only now is the organization created."""
+@router.post("/auth/verify/check")
+async def check_verification(body: Token, request: Request):
+    """The link proves the email address. It stays usable until the organization is set up."""
     if not signup_allowed():
         raise HTTPException(403, "Sign-up is closed")
+    async with request.app.state.sessions() as db:
+        return {"email": (await find_invite(db, body.token, "signup")).email}
+
+
+@router.post("/auth/invitation")
+async def invitation(body: Token, request: Request):
+    """What the invited person sees before accepting. Only the emailed link opens it."""
+    async with request.app.state.sessions() as db:
+        row = await find_invite(db, body.token, "join")
+    return {"email": row.email, "role": row.data["role"], "organization": row.data["organization"]}
+
+
+class Verify(Token):
+    organization: str = Field(min_length=2, max_length=120)
+    slug: str = Field(min_length=2, max_length=50, pattern="^[a-z0-9]+(-[a-z0-9]+)*$")
+    type: str = Field(pattern="^(Company|Startup|Agency|Non-profit|Education|Personal)$")
+    team_size: str = Field(pattern=r"^(1-10|11-50|51-200|201-1000|1000\+)$")
+    workspace: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/auth/verify", status_code=201)
+async def verify(body: Verify, request: Request):
+    """The emailed link was opened: only now is the organization set up."""
+    if not signup_allowed():
+        raise HTTPException(403, "Sign-up is closed")
+    name = body.organization.strip()
+    if len(name) < 2:
+        raise HTTPException(422, "Enter your organization's name")
     sessions = request.app.state.sessions
     org_id = uuid.uuid4().hex
     with tenant.use(org_id):
@@ -145,14 +178,23 @@ async def verify(body: Token, request: Request):
             if await account_exists(sessions, invite.email):
                 raise HTTPException(409, "This email already has an account. Sign in instead.")
             data = invite.data
-            db.add(Organization(id=org_id, name=data["organization"]))
-            db.add(Account(username=invite.email, role="ADMIN", password_salt=data["password_salt"],
+            taken = "That organization slug is taken. Choose another."
+            if await db.scalar(select(Organization.id).where(Organization.slug == body.slug)):
+                raise HTTPException(409, taken)  # nothing is saved, so the link still works
+            db.add(Organization(id=org_id, name=name, slug=body.slug, type=body.type,
+                                team_size=body.team_size, workspace=body.workspace.strip()))
+            db.add(Account(username=invite.email, role="ADMIN", full_name=data.get("full_name"),
+                           sso_subject=data.get("sso_subject"),
+                           password_salt=data["password_salt"],
                            password_hash=data["password_hash"]))
-            await db.commit()
+            try:
+                await db.commit()
+            except IntegrityError:  # two people took the same slug at the same moment
+                raise HTTPException(409, taken)
         await policies.seed(sessions)
         await audit.append(sessions, request_id=org_id, thread_id="organization",
                            event_type="ORG_CREATED", actor_id=invite.email)
-    return {"username": invite.email, "organization": data["organization"]}
+    return {"username": invite.email, "organization": name}
 
 
 class NewInvitation(BaseModel):
@@ -178,6 +220,7 @@ async def invite(body: NewInvitation, request: Request,
 
 
 class Accept(BaseModel):
+    full_name: str = Field(default="", max_length=120)
     token: str = Field(max_length=128)
     password: str = Field(max_length=128)
 
@@ -193,7 +236,8 @@ async def accept(body: Accept, request: Request):
             raise HTTPException(409, "This email already has an account. Each email can belong "
                                      "to one organization.")
         with tenant.use(invite.data["org_id"]):
-            db.add(Account(username=invite.email, role=invite.data["role"], **fields))
+            db.add(Account(username=invite.email, role=invite.data["role"],
+                           full_name=body.full_name.strip() or None, **fields))
             await db.commit()
     with tenant.use(invite.data["org_id"]):
         await audit.append(sessions, request_id=invite.email, thread_id="users",
@@ -207,4 +251,5 @@ async def organization(request: Request, user: str = Depends(
     async with request.app.state.sessions() as db:
         row = await db.get(Organization, tenant.org())
         members = await db.scalar(select(func.count()).select_from(Account))
-    return {"name": row.name, "members": members, "built_in_workflows": tenant.is_default()}
+        full_name = await db.scalar(select(Account.full_name).where(Account.username == user))
+    return {"name": row.name, "slug": row.slug, "workspace": row.workspace, "full_name": full_name, "members": members, "built_in_workflows": tenant.is_default()}
