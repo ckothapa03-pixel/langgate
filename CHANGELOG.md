@@ -1,6 +1,9 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- Organizations: anyone can create one (when `ALLOW_SIGNUP=true`), confirm it by email and invite
+  people. Each sees only its own requests, agents, policies, users, reports and audit entries
+- Database migration 0020 puts existing data into the first organization
 - Closed requests read as a record: status, who decided, when, why and whether the action ran.
   A rejected or expired request no longer shows as finished in green
 - The track shows the decision under the gate, and a last step "Action" shows what happened

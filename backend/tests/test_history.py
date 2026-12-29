@@ -2,6 +2,7 @@ import asyncio
 
 from sqlalchemy import select, update
 
+from conftest import in_first_organization
 from app import auth, notify
 from app.db import Notification
 from test_api import ADMIN, APPROVER, args, client, decide, start  # noqa: F401  (fixture)
@@ -12,6 +13,7 @@ def get(client, rid):  # noqa: F811
 
 
 def run_db(client, work):  # noqa: F811
+    @in_first_organization
     async def go():
         async with client.app.state.sessions() as db:
             result = await work(db)

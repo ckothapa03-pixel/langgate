@@ -17,6 +17,7 @@ from email.message import EmailMessage
 import httpx
 from sqlalchemy import delete, select, update
 
+from . import tenant
 from .db import Notification
 
 ALERT_LEVELS = {"HIGH", "CRITICAL"}
@@ -50,11 +51,11 @@ async def deliver(url: str, secret: str, payload: dict, attempts: int = 3,
     return False
 
 
-def send_email(text: str) -> bool:
+def send_email(text: str, to: str = "", subject: str = "") -> bool:
     message = EmailMessage()
-    message["Subject"] = text[:150].replace("\r", " ").replace("\n", " ")
+    message["Subject"] = (subject or text)[:150].replace("\r", " ").replace("\n", " ")
     message["From"] = os.getenv("ALERT_EMAIL_FROM") or os.getenv("SMTP_USER", "")
-    message["To"] = os.getenv("ALERT_EMAIL_TO", "")
+    message["To"] = to or os.getenv("ALERT_EMAIL_TO", "")
     message.set_content(text)
     try:
         with smtplib.SMTP(os.getenv("SMTP_HOST", ""), int(os.getenv("SMTP_PORT") or 587),
@@ -95,6 +96,9 @@ def configured() -> list[str]:
 
 async def alert(sessions, event: str, row, every_level: bool = False):
     """Store the alert, then send it in the background. It survives a restart."""
+    # The channels configured for the installation belong to the first organization.
+    if row.org_id != tenant.DEFAULT:
+        return
     channels = configured()
     if not channels or (row.risk_level not in ALERT_LEVELS and not every_level):
         return
@@ -121,6 +125,11 @@ async def send_one(channel: str, payload: dict) -> bool:
 
 
 async def send_due(sessions):
+    with tenant.system():  # the outbox is shared by the whole installation
+        await _send_due(sessions)
+
+
+async def _send_due(sessions):
     """Send what is waiting. A receiver may see an alert twice, never zero times by crash."""
     async with sessions() as db:
         rows = (await db.scalars(select(Notification).where(

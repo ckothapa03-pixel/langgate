@@ -4,6 +4,7 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
+from conftest import in_first_organization
 from app import actions, execution, recovery
 from app.db import ExecutionJob, HITLRequest, OrderLock
 from test_api import ADMIN, APPROVER, args, client, decide, start  # noqa: F401  (fixture)
@@ -30,6 +31,7 @@ def fails(error):
 
 
 def rows(client, model):  # noqa: F811
+    @in_first_organization
     async def read():
         async with client.app.state.sessions() as db:
             return (await db.scalars(select(model))).all()
@@ -119,6 +121,7 @@ def test_a_stopped_server_never_repeats_a_started_action(client, monkeypatch,  #
     monkeypatch.setattr(execution, "run", real)
     assert status(client, rid) == "RESUMING" and len(rows(client, ExecutionJob)) == 1
 
+    @in_first_organization
     async def later():
         async with client.app.state.sessions() as db:
             await db.execute(update(ExecutionJob).values(attempts=attempts))

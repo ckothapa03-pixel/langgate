@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from . import tenant
 from . import audit, guardrails
 from .auth import require
 from .db import Policy, PolicyVersion
@@ -82,7 +83,7 @@ async def update_policy(tool_name: str, body: Rules, request: Request,
     sessions = request.app.state.sessions
     rules = [r.model_dump() for r in body.rules]
     async with sessions() as db:
-        row = await db.get(Policy, tool_name)
+        row = await db.get(Policy, (tenant.org(), tool_name))
         before = row.rules if row else []
         if row:
             row.rules = rules

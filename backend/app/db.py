@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from sqlalchemy import JSON, Boolean, CheckConstraint, Float, ForeignKey, Integer, Index, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from .tenant import DEFAULT, Tenant, org
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -13,7 +15,7 @@ class Base(DeclarativeBase):
     pass
 
 
-class HITLRequest(Base):
+class HITLRequest(Tenant, Base):
     __tablename__ = "hitl_requests"
     __table_args__ = (
         Index("ix_hitl_requests_status_created", "status", "created_at"),
@@ -53,7 +55,7 @@ class HITLRequest(Base):
                                                   server_default="NOT_RUN")
 
 
-class Claim(Base):
+class Claim(Tenant, Base):
     """Who is working on a pending request, and until when."""
 
     __tablename__ = "claims"
@@ -64,7 +66,7 @@ class Claim(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
-class ExecutionJob(Base):
+class ExecutionJob(Tenant, Base):
     """An approved decision that still has to be carried out or confirmed (migration 0012)."""
 
     __tablename__ = "execution_jobs"
@@ -82,7 +84,7 @@ class ExecutionJob(Base):
     uncertain: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
-class ExecutionAttempt(Base):
+class ExecutionAttempt(Tenant, Base):
     """One try at carrying out an approved action (migration 0018)."""
 
     __tablename__ = "execution_attempts"
@@ -96,11 +98,12 @@ class ExecutionAttempt(Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
 
-class SystemFlag(Base):
+class SystemFlag(Tenant, Base):
     """Switches that apply to the whole system, such as the emergency stop (migration 0018)."""
 
     __tablename__ = "system_flags"
 
+    org_id: Mapped[str] = mapped_column(String(32), primary_key=True, default=org, server_default=DEFAULT)
     name: Mapped[str] = mapped_column(String(64), primary_key=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     changed_by: Mapped[str] = mapped_column(String(128))
@@ -108,25 +111,27 @@ class SystemFlag(Base):
     reason: Mapped[str] = mapped_column(Text, default="")
 
 
-class OrderLock(Base):
+class OrderLock(Tenant, Base):
     """One refund and one replacement per order (migration 0012)."""
 
     __tablename__ = "order_locks"
 
+    org_id: Mapped[str] = mapped_column(String(32), primary_key=True, default=org, server_default=DEFAULT)
     tool_name: Mapped[str] = mapped_column(String(128), primary_key=True)
     order_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     request_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("hitl_requests.id", name="fk_order_locks_request"), index=True)
 
 
-class Policy(Base):
+class Policy(Tenant, Base):
     __tablename__ = "policies"
 
+    org_id: Mapped[str] = mapped_column(String(32), primary_key=True, default=org, server_default=DEFAULT)
     tool_name: Mapped[str] = mapped_column(String(64), primary_key=True)
     rules: Mapped[list] = mapped_column(JSON)
 
 
-class PolicyVersion(Base):
+class PolicyVersion(Tenant, Base):
     """Every set of rules that was ever in force (migration 0013)."""
 
     __tablename__ = "policy_versions"
@@ -150,7 +155,7 @@ class SessionToken(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
-class Notification(Base):
+class Notification(Tenant, Base):
     """An alert waiting to be sent (migration 0013). No URLs or secrets are stored."""
 
     __tablename__ = "notifications"
@@ -163,11 +168,12 @@ class Notification(Base):
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
 
 
-class AgentKey(Base):
+class AgentKey(Tenant, Base):
     """Another program that may send actions for approval (migration 0015)."""
 
     __tablename__ = "agent_keys"
 
+    org_id: Mapped[str] = mapped_column(String(32), primary_key=True, default=org, server_default=DEFAULT)
     name: Mapped[str] = mapped_column(String(32), primary_key=True)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)  # never the key itself
     active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -181,11 +187,12 @@ class AgentKey(Base):
     tools: Mapped[list | None] = mapped_column(JSON, default=None)
 
 
-class AgentAction(Base):
+class AgentAction(Tenant, Base):
     """The agent's own id for an action, so resending it never queues it twice."""
 
     __tablename__ = "agent_actions"
 
+    org_id: Mapped[str] = mapped_column(String(32), primary_key=True, default=org, server_default=DEFAULT)
     agent: Mapped[str] = mapped_column(String(32), primary_key=True)
     external_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     thread_id: Mapped[str] = mapped_column(String(128))
@@ -194,7 +201,7 @@ class AgentAction(Base):
     succeeded: Mapped[bool | None] = mapped_column(Boolean, default=None)  # migration 0018
     reference: Mapped[str | None] = mapped_column(String(128), default=None)  # migration 0018
 
-class Account(Base):
+class Account(Tenant, Base):
     __tablename__ = "users"
 
     username: Mapped[str] = mapped_column(String(128), primary_key=True)
@@ -221,7 +228,7 @@ class RevokedSession(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
-class AuditLog(Base):
+class AuditLog(Tenant, Base):
     __tablename__ = "audit_logs"
 
     seq_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -238,3 +245,25 @@ class AuditLog(Base):
     prev_hash: Mapped[str] = mapped_column(String(64), unique=True)  # blocks chain forks
     record_hash: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[str] = mapped_column(String(40))
+
+
+class Organization(Base):
+    """One company or team. Its data is invisible to every other (migration 0020)."""
+
+    __tablename__ = "organizations"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
+
+
+class Invite(Base):
+    """A link sent by email: either to start an organization or to join one. Only its hash is kept."""
+
+    __tablename__ = "invites"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))  # signup or join
+    email: Mapped[str] = mapped_column(String(128), index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    expires_at: Mapped[float] = mapped_column(Float)

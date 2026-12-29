@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 import struct
 import time
 from pathlib import Path
@@ -214,3 +215,64 @@ def test_an_admin_can_limit_an_agent_key(browser):
     expect(row).to_contain_text("Key expires")
     expect(row.get_by_label(f"Allowed tools for {name}")).to_have_value("issue_credit, send_coupon")
     assert accessibility_problems(admin) == [], "agent limits"
+
+
+def emailed_link(kind):
+    """With no mail server, the API writes the link to its log. API_LOG names that file."""
+    log = Path(os.environ["API_LOG"])
+    for _ in range(50):
+        found = re.findall(rf"http\S+#{kind}=[\w-]+", log.read_text(errors="replace"))
+        if found:
+            return found[-1]
+        time.sleep(0.1)
+    raise AssertionError(f"No {kind} link in {log}")
+
+
+@pytest.mark.skipif(not os.getenv("API_LOG"), reason="needs API_LOG and ALLOW_SIGNUP=true")
+def test_a_new_organization_signs_up_invites_and_sees_only_its_own_data(browser):
+    stamp = int(time.time())
+    owner_email, approver_email = f"owner{stamp}@example.com", f"approver{stamp}@example.com"
+    password = "correct-horse-battery"
+
+    owner = browser.new_context().new_page()
+    owner.goto(URL)
+    owner.click("button:text-is('Create an organization')")
+    assert accessibility_problems(owner) == []
+    owner.get_by_label("Your full name").fill("New Owner")
+    owner.get_by_label("Work email").fill(owner_email)
+    owner.get_by_label("Organization name").fill("Second Company")
+    owner.get_by_label("Password", exact=True).fill(password)
+    owner.get_by_label("Password again").fill(password)
+    owner.get_by_role("checkbox").check()
+    owner.click("button:text-is('Send confirmation email')")
+    expect(owner.locator("p.message")).to_contain_text("Check your email")
+
+    owner.goto(emailed_link("verify"))
+    owner.reload()  # an emailed link opens a fresh page
+    owner.click("button:text-is('Confirm and create')")
+    expect(owner.locator("p.message")).to_contain_text("Sign in to Second Company")
+
+    def sign_in(page, username):
+        page.get_by_label("Username or work email").fill(username)
+        page.get_by_label("Password").fill(password)
+        page.click("button:text-is('Sign in')")
+        expect(page.locator(".who")).to_contain_text("Second Company")
+
+    sign_in(owner, owner_email)
+    # Nothing from the first organization, and none of its built-in workflows.
+    expect(owner.locator("button.item")).to_have_count(0)
+    expect(owner.locator("button:text-is('New request')")).to_have_count(0)
+
+    owner.click("button:text-is('Users')")
+    owner.get_by_label("Email address to invite").fill(approver_email)
+    owner.get_by_label("Invited person's role").select_option("APPROVER")
+    owner.click("button:text-is('Send invitation')")
+    expect(owner.locator("p.message")).to_contain_text("Invitation sent")
+
+    guest = browser.new_context().new_page()
+    guest.goto(emailed_link("join"))
+    guest.get_by_label("Password", exact=True).fill(password)
+    guest.get_by_label("Password again").fill(password)
+    guest.click("button:text-is('Join')")
+    expect(guest.locator("p.message")).to_contain_text("Second Company")
+    sign_in(guest, approver_email)

@@ -6,6 +6,8 @@ image:
 
 # A Secret you create yourself. It must hold DATABASE_URL, REDIS_URL, JWT_SECRET_KEY,
 # ADMIN_PASSWORD, ACTION_URL, ORDER_SERVICE_URL, ACTION_SECRET and WEBHOOK_SECRET; LLM_API_KEY if you use AI.
+# For invitations add APP_URL and SMTP_HOST (with SMTP_USER, SMTP_PASSWORD, ALERT_EMAIL_FROM).
+# ALLOW_SIGNUP=true lets anyone create an organization; leave it out to keep sign-up closed.
 existingSecret: langgate-secrets
 
 apiReplicas: 2

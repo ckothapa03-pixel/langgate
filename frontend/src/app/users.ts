@@ -59,6 +59,18 @@ import { AuthService } from './auth.service';
         }
       </table>
 
+      <h2>Invite by email</h2>
+      <p>They choose their own password from a link that works once, for 24 hours.</p>
+      <form class="toolbar" (submit)="invite($event, email.value, invitedRole.value)">
+        <input #email type="email" aria-label="Email address to invite" placeholder="name@company.com" autocomplete="off" />
+        <select #invitedRole aria-label="Invited person's role">
+          @for (option of roles; track option) {
+            <option [value]="option">{{ option }}</option>
+          }
+        </select>
+        <button type="submit">Send invitation</button>
+      </form>
+
       <h2>Add a user</h2>
       <form class="toolbar" (submit)="add($event, name.value, secret.value, newRole.value)">
         <input #name type="text" aria-label="New username" placeholder="username" autocomplete="off" />
@@ -107,6 +119,19 @@ export class Users implements OnInit {
     });
   }
 
+  invite(event: Event, email: string, role: string) {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    this.clear();
+    this.api.invite(email.trim(), role).subscribe({
+      next: (r) => {
+        form.reset();
+        this.message.set(r.message);
+      },
+      error: (e) => this.error.set(typeof e.error?.detail === 'string' ? e.error.detail : 'Could not send it.'),
+    });
+  }
+
   update(user: UserAccount, changes: { role?: string; active?: boolean; password?: string; reset_mfa?: boolean; reset_sso?: boolean }) {
     this.clear();
     if (changes.password !== undefined && changes.password.length < 8) {
@@ -132,7 +157,7 @@ export class Users implements OnInit {
 
   private failed(error: HttpErrorResponse) {
     this.error.set(
-      error.status === 422
+      error.status === 422 && typeof error.error?.detail !== 'string'
         ? 'Use 3 to 32 lowercase letters or numbers, and a password of 8+ characters.'
         : (error.error?.detail ?? 'Could not reach the server.'),
     );

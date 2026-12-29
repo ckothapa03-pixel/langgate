@@ -4,7 +4,7 @@ import os
 
 from sqlalchemy import select
 
-from . import auth
+from . import auth, tenant
 from .db import Account
 
 PUBLIC_PASSWORD = "langgate-dev"  # printed in the README, so it is not a secret
@@ -76,7 +76,8 @@ async def prepare_accounts(sessions):
         await auth.seed_starter_users(sessions)
         return
     async with sessions() as db:
-        rows = (await db.scalars(select(Account))).all()
+        with tenant.system():
+            rows = (await db.scalars(select(Account))).all()
         if not rows:
             password = os.getenv("ADMIN_PASSWORD", "")
             if len(password) < MIN_PASSWORD or password == PUBLIC_PASSWORD:

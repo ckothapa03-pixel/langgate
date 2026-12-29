@@ -14,7 +14,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select, update
 
-from . import actions, audit, events, notify, stop, telemetry
+from . import actions, audit, events, notify, stop, telemetry, tenant
 from .auth import require
 from .db import ExecutionAttempt, ExecutionJob, HITLRequest, OrderLock, now_iso
 
@@ -165,19 +165,21 @@ async def schedule_retry(state, row: HITLRequest, job: ExecutionJob, note: str) 
 
 async def retry_due(state):
     """Run the retries whose time has come. Held back while the emergency stop is on."""
-    if await stop.active(state.sessions):
-        return
     now = time.time()
     async with state.sessions() as db:
-        due = (await db.scalars(select(ExecutionJob.request_id).where(
-            ExecutionJob.next_try <= now, ExecutionJob.lease_until <= now))).all()
-    for request_id in due:
-        try:
-            await run(state, request_id)
-        except Unconfirmed:
-            pass  # already saved: scheduled again, or waiting for a person
-        except Exception:
-            log.exception("Retry of %s failed", request_id)
+        with tenant.system():
+            due = (await db.execute(select(ExecutionJob.org_id, ExecutionJob.request_id).where(
+                ExecutionJob.next_try <= now, ExecutionJob.lease_until <= now))).all()
+    for org_id, request_id in due:
+        with tenant.use(org_id):  # each organization has its own emergency stop
+            if await stop.active(state.sessions):
+                continue
+            try:
+                await run(state, request_id)
+            except Unconfirmed:
+                pass  # already saved: scheduled again, or waiting for a person
+            except Exception:
+                log.exception("Retry of %s failed", request_id)
 
 
 async def reconcile(state):
@@ -185,18 +187,20 @@ async def reconcile(state):
     if not actions.status_check_enabled():
         return
     async with state.sessions() as db:
-        pairs = (await db.execute(
-            select(HITLRequest, ExecutionJob)
-            .join(ExecutionJob, ExecutionJob.request_id == HITLRequest.id)
-            .where(HITLRequest.status == "UNKNOWN",
-                   HITLRequest.workflow_name != "external_action_v1")
-            .order_by(func.random()).limit(20))).all()  # so none is starved by the others
+        with tenant.system():
+            pairs = (await db.execute(
+                select(HITLRequest, ExecutionJob)
+                .join(ExecutionJob, ExecutionJob.request_id == HITLRequest.id)
+                .where(HITLRequest.status == "UNKNOWN",
+                       HITLRequest.workflow_name != "external_action_v1")
+                .order_by(func.random()).limit(20))).all()  # so none is starved by the others
     for row, job in pairs:
         reference = await asyncio.to_thread(actions.lookup, f"{row.thread_id}:{row.tool_name}")
         if reference:
-            await settle(state, row, job, EVENTS[job.decision], event="RECONCILED", actor="SYSTEM",
-                         note=f"The service confirmed it (reference {reference})",
-                         expected=("UNKNOWN",))
+            with tenant.use(row.org_id):
+                await settle(state, row, job, EVENTS[job.decision], event="RECONCILED",
+                             actor="SYSTEM", note=f"The service confirmed it (reference {reference})",
+                             expected=("UNKNOWN",))
 
 
 async def run(state, request_id: str) -> dict | None:

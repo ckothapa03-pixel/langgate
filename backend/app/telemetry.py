@@ -5,6 +5,7 @@ from datetime import datetime
 from opentelemetry import trace
 from sqlalchemy import func, select
 
+from . import tenant
 from .db import AuditLog, HITLRequest
 
 tracer = trace.get_tracer("langgate")
@@ -45,6 +46,12 @@ def seconds_since(created_at: str, until: str) -> float:
 
 
 async def metrics_text(sessions) -> str:
+    """Totals for the whole installation, without any organization's names or details."""
+    with tenant.system():
+        return await _metrics_text(sessions)
+
+
+async def _metrics_text(sessions) -> str:
     # Read from the database, so the numbers survive a restart.
     async with sessions() as db:
         statuses = (await db.execute(

@@ -4,6 +4,7 @@ import time
 import httpx
 import pytest
 
+from conftest import in_first_organization
 from app import actions, auth, execution, filesecrets, secretbox
 from app.db import Account
 from test_api import ADMIN, APPROVER, client, decide, start  # noqa: F401
@@ -154,6 +155,7 @@ def test_agent_key_expiry_and_allowed_tools(client, monkeypatch):  # noqa: F811
 
 
 def test_mfa_secrets_are_encrypted_and_the_key_can_change(client, monkeypatch):  # noqa: F811
+    @in_first_organization
     async def save(sessions, value=None):
         async with sessions() as db:
             row = await db.get(Account, "admin")

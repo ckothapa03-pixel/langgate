@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from . import audit, events, stop
+from . import audit, events, stop, tenant
 from .auth import require
 from .db import AgentAction, AgentKey, ExecutionAttempt, HITLRequest, now_iso
 
@@ -94,11 +94,13 @@ async def agent_auth(request: Request,
     if creds:
         digest = hashlib.sha256(creds.credentials.encode()).hexdigest()
         async with request.app.state.sessions() as db:
-            row = await db.scalar(select(AgentKey).where(AgentKey.key_hash == digest,
-                                                         AgentKey.active))
+            with tenant.system():  # the key says which organization is calling
+                row = await db.scalar(select(AgentKey).where(AgentKey.key_hash == digest,
+                                                             AgentKey.active))
         if row and row.expires_at is not None and row.expires_at <= time.time():
             raise HTTPException(401, "This agent key has expired")
         if row:
+            tenant.current.set(row.org_id)
             return row.name
     raise HTTPException(401, "Unknown or disabled agent key")
 
@@ -241,7 +243,7 @@ async def submit(body: Submission, request: Request, response: Response,
 
 async def find(request: Request, agent: str, external_id: str) -> tuple[AgentAction, HITLRequest]:
     async with request.app.state.sessions() as db:
-        action = await db.get(AgentAction, (agent, external_id))
+        action = await db.get(AgentAction, (tenant.org(), agent, external_id))
         row = await latest(db, action.thread_id) if action else None
     if not row:
         raise HTTPException(404, "No such action")

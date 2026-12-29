@@ -2,6 +2,7 @@ import time
 
 from sqlalchemy import select, update
 
+from conftest import in_first_organization
 from app import execution, mfa, secretbox
 from app.db import Account, ExecutionJob, HITLRequest
 from test_escalation_mfa import client, headers, turn_on  # noqa: F401  (client is a fixture)
@@ -22,6 +23,7 @@ def test_the_key_is_encrypted_when_mfa_key_is_set(client, monkeypatch):  # noqa:
     monkeypatch.setenv("MFA_KEY", "k" * 40)
     secret, _, recovery, _ = turn_on(client, "approver")
 
+    @in_first_organization
     async def stored():
         async with client.app.state.sessions() as db:
             return await db.scalar(select(Account.totp_secret).where(Account.username == "approver"))
@@ -68,6 +70,7 @@ def test_a_worker_that_lost_the_job_cannot_record_a_result(client):  # noqa: F81
                           json={"order_id": "CSO-7", "proposed_amount": 40}).json()
     request_id = created["request_id"]
 
+    @in_first_organization
     async def scenario():
         sessions = client.app.state.sessions
         async with sessions() as db:

@@ -88,6 +88,12 @@ services:
       OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
       OIDC_USERNAME_CLAIM: ${OIDC_USERNAME_CLAIM:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # true: anyone can create a new organization. Off by default, then people join by invitation.
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
+      # The address people open. Confirmation and invitation links start with it.
+      APP_URL: ${APP_URL:-http://localhost:4200}
+      TERMS_URL: ${TERMS_URL:-}
+      PRIVACY_URL: ${PRIVACY_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_USER: ${SMTP_USER:-}

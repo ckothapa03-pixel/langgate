@@ -6,7 +6,7 @@ an agent has already collected.
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import audit, events
+from . import audit, events, tenant
 from .auth import require
 from .db import SystemFlag, now_iso
 
@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/v1/emergency-stop", tags=["Emergency stop"])
 
 async def active(sessions) -> bool:
     async with sessions() as db:
-        flag = await db.get(SystemFlag, NAME)
+        flag = await db.get(SystemFlag, (tenant.org(), NAME))
     return bool(flag and flag.enabled)
 
 
@@ -32,7 +32,7 @@ def describe(flag: SystemFlag | None) -> dict:
 async def read(request: Request,
                user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
     async with request.app.state.sessions() as db:
-        return describe(await db.get(SystemFlag, NAME))
+        return describe(await db.get(SystemFlag, (tenant.org(), NAME)))
 
 
 class Switch(BaseModel):
@@ -46,7 +46,7 @@ async def switch(body: Switch, request: Request, admin: str = Depends(require("A
     if not reason:
         raise HTTPException(422, "A reason is required")
     async with audit.transaction(request.app.state.sessions) as db:
-        flag = await db.get(SystemFlag, NAME)
+        flag = await db.get(SystemFlag, (tenant.org(), NAME))
         if not flag:
             flag = SystemFlag(name=NAME)
             db.add(flag)

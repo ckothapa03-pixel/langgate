@@ -9,6 +9,8 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
+from . import tenant
+
 CHANNEL = "langgate:events"
 log = logging.getLogger("langgate.events")
 
@@ -73,6 +75,8 @@ def create_broker():
 async def publish(broker, event_type: str, request_id: str):
     # A lost notification must never fail an approval that already happened.
     try:
-        await broker.publish({"type": event_type, "request_id": request_id})
+        owner = tenant.current.get()
+        await broker.publish({"type": event_type, "request_id": request_id,
+                              **({"org": owner} if owner else {})})
     except Exception:
         log.exception("Could not publish %s for %s", event_type, request_id)

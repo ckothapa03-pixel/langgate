@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 from fastapi import APIRouter, Cookie, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
+from . import tenant
 from . import auth
 from .db import Account
 
@@ -114,10 +115,12 @@ async def callback(request: Request, code: str = "", state: str = "",
         log.warning("Single sign-on failed: %s", type(exc).__name__)
         return failed
     async with request.app.state.sessions() as db:
-        row = await db.get(Account, username)
+        with tenant.system():
+            row = await db.get(Account, username)
     if not row or not row.active:
         log.warning("Single sign-on refused: no active account")
         return failed
+    tenant.current.set(row.org_id)
     async with request.app.state.sessions() as db:
         # The first sign-in links the account; the condition stops two people linking at once.
         await db.execute(update(Account).where(Account.username == username,

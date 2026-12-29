@@ -12,6 +12,7 @@ import os
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select, update
 
+from . import tenant
 from .db import Account
 
 PREFIX = "enc:"
@@ -58,6 +59,11 @@ def _current(value: str) -> bool:
 
 
 async def upgrade_stored(sessions) -> int:
+    with tenant.system():
+        return await _upgrade_stored(sessions)
+
+
+async def _upgrade_stored(sessions) -> int:
     """Encrypt values saved as plain text, or under an old key, with the current key."""
     if not _box():
         return 0

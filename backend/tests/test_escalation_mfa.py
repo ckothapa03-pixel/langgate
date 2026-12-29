@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
+from conftest import in_first_organization
 from app import auth, mfa, sla
 from app.db import HITLRequest
 from app.main import create_app
@@ -43,6 +44,7 @@ def create(client, order="CSO-1", amount=400):
 def age(client, request_id, seconds):
     then = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
 
+    @in_first_organization
     async def change():
         async with client.app.state.sessions() as db:
             await db.execute(update(HITLRequest).where(HITLRequest.id == request_id)

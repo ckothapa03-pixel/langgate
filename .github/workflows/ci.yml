@@ -82,6 +82,7 @@ jobs:
         run: |
           (ACTION_SECRET=browser-test-secret PORT=9100 python tools/action_service.py > orders.log 2>&1 &)
           export ORDER_SERVICE_URL=http://127.0.0.1:9100 ACTION_SECRET=browser-test-secret
+          export ALLOW_SIGNUP=true API_LOG="$PWD/api.log"
           (cd backend && PYTHONPATH=../sdk uvicorn app.main:app --port 8000 > ../api.log 2>&1 &)
           (cd frontend && NG_CLI_ANALYTICS=false npx ng serve --port 4200 > ../ui.log 2>&1 &)
           timeout 120 sh -c 'until curl -sf localhost:4200 >/dev/null && curl -sf localhost:8000/ready >/dev/null; do sleep 2; done'

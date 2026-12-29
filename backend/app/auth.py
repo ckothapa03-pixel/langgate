@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
+from . import tenant
 from . import audit, mfa, ratelimit
 from .db import Account, RevokedSession, SessionToken
 
@@ -77,7 +78,9 @@ def password_matches(password: str, row: Account | None) -> bool:
 async def seed_starter_users(sessions):
     """Create the four starter users, only when there are no users at all."""
     async with sessions() as db:
-        if await db.scalar(select(Account.username).limit(1)):
+        with tenant.system():
+            existing = await db.scalar(select(Account.username).limit(1))
+        if existing:
             return
         password = os.getenv("STARTER_PASSWORD", "langgate-dev")
         db.add_all(Account(username=name, role=role, **password_fields(password))
@@ -139,9 +142,12 @@ async def read_token(request: Request, token: str, kind: str) -> tuple[User, str
     async with request.app.state.sessions() as db:
         if await db.get(RevokedSession, claims["sid"]):
             raise HTTPException(401, "You have signed out")
-        row = await db.get(Account, claims["sub"])
+        with tenant.system():
+            row = await db.get(Account, claims["sub"])
     if not row or not row.active or row.session_version != claims["ver"]:
         raise HTTPException(401, "This sign-in is no longer valid")
+    # Everything this request does from here on is limited to the user's organization.
+    tenant.current.set(row.org_id)
     # The role is read from the database each time, so a change applies at once.
     return user_of(row), claims["sid"]
 
@@ -199,11 +205,13 @@ async def login(body: Login, request: Request, response: Response):
     count_attempt(account_key, MAX_ACCOUNT_ATTEMPTS)
     await ratelimit.shared_limit(shared_account_key, MAX_ACCOUNT_ATTEMPTS, LOCKOUT_SECONDS)
     async with request.app.state.sessions() as db:
-        row = await db.get(Account, body.username)
+        with tenant.system():  # usernames are unique across organizations
+            row = await db.get(Account, body.username)
     # scrypt is deliberately slow, so keep it off the event loop.
     valid = await asyncio.to_thread(password_matches, body.password, row)
     if not valid or not row.active:
         raise HTTPException(401, "Wrong username or password")
+    tenant.current.set(row.org_id)
     # Asked only after the password is right. Wrong codes count towards the same limit.
     if row.totp_on:
         if not body.code:

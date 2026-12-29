@@ -13,6 +13,11 @@
 - [ ] Data owner has approved sending complaint text to the model provider.
 - [ ] Security review by someone who did not build it.
 
+## Organizations
+- Leave `ALLOW_SIGNUP` unset on a public server (see `ROADMAP.md`, section 5).
+- `APP_URL` must be the address people open, or emailed links will not work.
+- Back up before upgrading: migration 0020 adds an organization to every record.
+
 ## Watch
 | Sign | Meaning | Do |
 | --- | --- | --- |

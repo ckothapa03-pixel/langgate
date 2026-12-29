@@ -233,6 +233,14 @@ export class ApiService {
     return this.http.put(`/api/v1/policies/${encodeURIComponent(tool)}`, { rules });
   }
 
+  organization() {
+    return this.http.get<{ name: string; members: number; built_in_workflows: boolean }>('/api/v1/organization');
+  }
+
+  invite(email: string, role: string) {
+    return this.http.post<{ message: string }>('/api/v1/invitations', { email, role });
+  }
+
   users() {
     return this.http.get<UserAccount[]>('/api/v1/users');
   }

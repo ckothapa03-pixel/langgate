@@ -8,6 +8,7 @@ from contextvars import ContextVar
 
 from sqlalchemy import func, select
 
+from . import tenant
 from .db import AuditLog, now_iso
 
 GENESIS = "0" * 64
@@ -70,7 +71,9 @@ async def add(db, *, request_id, thread_id, event_type, actor_id,
     if db.bind.dialect.name == "postgresql":
         # Held until commit, so several API replicas cannot fork the chain.
         await db.execute(select(func.pg_advisory_xact_lock(4821)))
-    last = await db.scalar(select(AuditLog).order_by(AuditLog.seq_id.desc()).limit(1))
+    await db.flush()  # the caller's pending rows belong to its organization, not to SYSTEM
+    with tenant.system():  # one chain for the whole installation
+        last = await db.scalar(select(AuditLog).order_by(AuditLog.seq_id.desc()).limit(1))
     prev = last.record_hash if last else GENESIS
     record = dict(request_id=request_id, thread_id=thread_id, event_type=event_type,
                   actor_id=actor_id, before_state=before_state,
@@ -79,7 +82,10 @@ async def add(db, *, request_id, thread_id, event_type, actor_id,
         record = with_extras(record, {"ip_address": client_ip.get(),
                                       "user_agent": user_agent.get(),
                                       "actor_role": actor_role.get()})
-    row = AuditLog(**record, prev_hash=prev, record_hash=compute_hash(prev, record))
+    owner = tenant.org()
+    # Hashed for later organizations only, so records from before organizations still verify.
+    hashed = record if owner == tenant.DEFAULT else {**record, "org_id": owner}
+    row = AuditLog(**record, org_id=owner, prev_hash=prev, record_hash=compute_hash(prev, hashed))
     db.add(row)
     await db.flush()
     return row.seq_id
@@ -101,11 +107,14 @@ async def append(sessions, **record) -> int:
 
 async def verify(sessions) -> dict:
     async with sessions() as db:
-        rows = (await db.scalars(select(AuditLog).order_by(AuditLog.seq_id))).all()
+        with tenant.system():
+            rows = (await db.scalars(select(AuditLog).order_by(AuditLog.seq_id))).all()
     prev = GENESIS
     for row in rows:
         record = with_extras({f: getattr(row, f) for f in FIELDS},
                              {f: getattr(row, f) for f in EXTRAS})
+        if row.org_id != tenant.DEFAULT:
+            record["org_id"] = row.org_id
         if row.prev_hash != prev or row.record_hash != compute_hash(prev, record):
             return {"valid": False, "broken_at_seq_id": row.seq_id}
         prev = row.record_hash

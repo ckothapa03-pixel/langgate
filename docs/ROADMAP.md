@@ -71,17 +71,42 @@ prove it is production ready: see the release conditions at the end.
 - [ ] Visual builder
 
 ## 5. Multi-tenancy (P1, for a shared hosted service)
-- [ ] Organizations
+- [x] Organizations: sign up with email confirmation, any number of them
 - [ ] Workspaces
 - [ ] Teams
-- [ ] Organization roles
-- [ ] Tenant isolation
-- [ ] Agents, policies and audit per tenant
+- [ ] Organization roles. Partly: the five existing roles, per organization
+- [ ] Tenant isolation. Partly: enforced in the application on every query; no PostgreSQL
+      Row-Level Security yet
+- [ ] Agents, policies and audit per tenant. Partly: agents, policies and audit views are separate;
+      the audit hash chain is one for the installation
 - [ ] Limits
-- [ ] Invitations
+- [ ] Invitations. Partly: invite and accept; no resend or revoke screen
 - [ ] Retention
 - [ ] Export and deletion
-- [ ] Cross-tenant tests
+- [ ] Cross-tenant tests. Partly: `backend/tests/test_tenants.py`
+
+### Accounts and onboarding (requirements of Dec 29, 2026)
+Keep sign-up closed on a public server until Row-Level Security and an isolation review are done.
+
+- [x] Sign in, create an organization, confirm the email address
+- [x] Confirm password, accept terms (link your own with `TERMS_URL` and `PRIVACY_URL`)
+- [x] Invitations by email; sign-up can be switched off
+- [ ] Forgot and reset password
+- [ ] Continue with Google and GitHub; single sign-on per organization
+- [ ] Remember me, list of sessions and devices
+- [ ] Isolated demo without signing in
+- [ ] Onboarding steps after creating: workspace, integrations, agents, tools, policies, employees
+- [ ] Roles: platform super admin, owner, developer, manager, viewer
+- [ ] Organization settings: name, logo, time zone, departments
+- [ ] AI providers per organization: own keys, models, fallbacks, budgets, connection test
+- [ ] Integrations per organization: APIs, MCP servers, webhooks, custom tools, SDK code,
+      health checks, sandbox
+- [ ] Refund, replacement, visit and AI requests for every organization (today: the first one only)
+- [ ] Email, Slack and Teams alerts per organization (today: the first one only)
+- [ ] Employees: resend or revoke invitations, remove, transfer ownership, delegation
+- [ ] Profile: picture, language, time zone, notification choices
+- [ ] Usage and limits; retention, export, backup and deletion per organization
+- [ ] PostgreSQL Row-Level Security, with a database user that cannot bypass it
 
 ## 6. SDKs and integrations (P2)
 - [ ] Python SDK improvements (sync and async, typed responses, errors, timeouts)
@@ -146,7 +171,7 @@ prove it is production ready: see the release conditions at the end.
 - [ ] Load and stress. Partly: `tools/speed_test.py`
 - [ ] Chaos
 - [ ] Security testing. Partly: scans and tests, no penetration test
-- [ ] Tenant isolation
+- [ ] Tenant isolation. Partly: API tests and one browser test
 - [ ] AI attack tests
 - [ ] Disaster recovery drill
 - [ ] Long running

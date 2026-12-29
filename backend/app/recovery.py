@@ -10,7 +10,7 @@ import time
 
 from sqlalchemy import select, update
 
-from . import audit, events, execution, notify, sla
+from . import audit, events, execution, notify, sla, tenant
 from .db import AuditLog, ExecutionJob, HITLRequest
 
 STUCK_AFTER = float(os.getenv("STUCK_AFTER_SECONDS", "120"))
@@ -71,15 +71,17 @@ async def recover(state, row: HITLRequest):
 async def sweep(state, first_seen: dict, stuck_after: float = STUCK_AFTER):
     """Recover requests that have stayed in RESUMING for stuck_after seconds."""
     async with state.sessions() as db:
-        rows = (await db.scalars(
-            select(HITLRequest).where(HITLRequest.status == "RESUMING"))).all()
+        with tenant.system():
+            rows = (await db.scalars(
+                select(HITLRequest).where(HITLRequest.status == "RESUMING"))).all()
     now = time.monotonic()
     for key in set(first_seen) - {(r.id, r.version) for r in rows}:
         del first_seen[key]
     for row in rows:
         if now - first_seen.setdefault((row.id, row.version), now) >= stuck_after:
             try:
-                await recover(state, row)
+                with tenant.use(row.org_id):
+                    await recover(state, row)
             except Exception:
                 log.exception("Could not recover request %s", row.id)
 

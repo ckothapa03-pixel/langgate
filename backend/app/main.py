@@ -22,7 +22,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
-from . import llm, migrate, secretbox, users
+from . import accounts, llm, migrate, secretbox, tenant, users
 from . import agents, execution, orders, reports, stop
 from .redact import redact
 from . import policies
@@ -158,9 +158,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             await conn.run_sync(migrate.upgrade)
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
-            await settings.prepare_accounts(app.state.sessions)
-            await secretbox.upgrade_stored(app.state.sessions)
-            await policies.seed(app.state.sessions)
+            with tenant.use(tenant.DEFAULT):
+                await settings.prepare_accounts(app.state.sessions)
+                await secretbox.upgrade_stored(app.state.sessions)
+                await policies.seed(app.state.sessions)
             app.state.graph = build_refund_graph(saver)
             app.state.broker = events.create_broker()
             recovery_task = asyncio.create_task(recovery.run(app.state))
@@ -184,6 +185,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                                           "traceparent", "X-Request-ID"],
                            expose_headers=["X-Next-Cursor", "X-Request-ID"])
     app.include_router(auth.router)
+    app.include_router(accounts.router)
     app.include_router(sso.router)
     app.include_router(timetravel.router)
     app.include_router(claims.router)
@@ -209,8 +211,15 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             raise HTTPException(400, errors)
         return order
 
+    def own_orders_only():
+        """These use the installation's order, payment and AI settings."""
+        if not tenant.is_default():
+            raise HTTPException(403, "Refunds, replacements and visits are not set up for your "
+                                     "organization yet. Connect an agent to send actions.")
+
     async def create_run(request: Request, thread_id: str, inputs: dict, user: str) -> dict:
         if "external" not in inputs:
+            own_orders_only()
             tool = ("schedule_visit" if inputs.get("visit") else
                     "send_replacement" if inputs.get("part_name") else "issue_refund")
             if order := await check_order(tool, inputs):
@@ -267,6 +276,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         thread_id = new_thread_id()
         # Personal details are removed before the model sees the text, and never stored.
         complaint = redact(body.complaint)
+        own_orders_only()
         proposal = await llm.propose_from_complaint(complaint, thread_id)
         if proposal.action == "replacement":
             chosen = {"part_name": proposal.part_name, "quantity": proposal.quantity}
@@ -481,6 +491,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         # End the stream when the access token expires; the browser then reconnects.
         token = authorization.split(" ", 1)[1]
         ends_at = time.time() + auth.seconds_left(token)
+        mine = tenant.current.get()
 
         async def generate():
             async with request.app.state.broker.subscribe() as receive:
@@ -492,6 +503,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                     except HTTPException:
                         break
                     # A comment line keeps idle connections open.
+                    if event and event.pop("org", None) != mine:
+                        event = None  # another organization's news stays with them
                     yield f"data: {json.dumps(event)}\n\n" if event else ": ping\n\n"
 
         return StreamingResponse(generate(), media_type="text/event-stream",

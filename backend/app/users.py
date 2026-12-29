@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from . import tenant
 from . import audit, mfa, secretbox, settings
 from .auth import clear_attempts, count_attempt, password_fields, password_matches, require, session, user_of
 from .db import Account
@@ -61,6 +62,8 @@ async def list_users(request: Request, admin: str = Depends(require("ADMIN"))):
 @router.post("", status_code=201)
 async def create_user(body: NewUser, request: Request, admin: str = Depends(require("ADMIN"))):
     check_strength(body.password)
+    if not tenant.is_default() and "@" not in body.username:
+        raise HTTPException(422, "Use the person's email address as the username")
     fields = await asyncio.to_thread(password_fields, body.password)
     row = Account(username=body.username, role=body.role, active=True, **fields)
     async with request.app.state.sessions() as db:

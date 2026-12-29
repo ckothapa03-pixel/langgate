@@ -133,6 +133,209 @@
     }
    }
   },
+  "/api/v1/auth/signup": {
+   "get": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Signup Status",
+    "operationId": "signup_status_api_v1_auth_signup_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Sign Up",
+    "operationId": "sign_up_api_v1_auth_signup_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SignUp"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/verify": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Verify",
+    "description": "The emailed link was opened: only now is the organization created.",
+    "operationId": "verify_api_v1_auth_verify_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/invitations": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Invite",
+    "operationId": "invite_api_v1_invitations_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewInvitation"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/auth/accept": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Accept",
+    "operationId": "accept_api_v1_auth_accept_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Accept"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/organization": {
+   "get": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Organization",
+    "operationId": "organization_api_v1_organization_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
   "/api/v1/auth/oidc": {
    "get": {
     "tags": [
@@ -2260,6 +2463,26 @@
  },
  "components": {
   "schemas": {
+   "Accept": {
+    "properties": {
+     "token": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Token"
+     },
+     "password": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Password"
+     }
+    },
+    "type": "object",
+    "required": [
+     "token",
+     "password"
+    ],
+    "title": "Accept"
+   },
    "Changes": {
     "properties": {
      "role": {
@@ -2493,6 +2716,26 @@
      "name"
     ],
     "title": "NewAgent"
+   },
+   "NewInvitation": {
+    "properties": {
+     "email": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Email"
+     },
+     "role": {
+      "type": "string",
+      "pattern": "^(OPERATOR|APPROVER|FINANCE_APPROVER|ADMIN|AUDITOR)$",
+      "title": "Role"
+     }
+    },
+    "type": "object",
+    "required": [
+     "email",
+     "role"
+    ],
+    "title": "NewInvitation"
    },
    "NewUser": {
     "properties": {
@@ -2762,6 +3005,45 @@
     ],
     "title": "RunPayload"
    },
+   "SignUp": {
+    "properties": {
+     "full_name": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Full Name"
+     },
+     "email": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Email"
+     },
+     "password": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Password"
+     },
+     "organization": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 2,
+      "title": "Organization"
+     },
+     "accept_terms": {
+      "type": "boolean",
+      "title": "Accept Terms"
+     }
+    },
+    "type": "object",
+    "required": [
+     "full_name",
+     "email",
+     "password",
+     "organization",
+     "accept_terms"
+    ],
+    "title": "SignUp"
+   },
    "Submission": {
     "properties": {
      "external_id": {
@@ -2839,6 +3121,20 @@
      "reason"
     ],
     "title": "Switch"
+   },
+   "Token": {
+    "properties": {
+     "token": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Token"
+     }
+    },
+    "type": "object",
+    "required": [
+     "token"
+    ],
+    "title": "Token"
    },
    "ValidationError": {
     "properties": {

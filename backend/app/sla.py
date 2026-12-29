@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from langgraph.types import Command
 from sqlalchemy import select, update
 
+from . import tenant
 from . import audit, events, notify, telemetry
 from .db import HITLRequest, now_iso
 
@@ -107,10 +108,17 @@ async def escalate(state, row: HITLRequest):
 
 
 async def sweep(state):
+    with tenant.system():
+        await _sweep(state)
+
+
+async def _sweep(state):
     async with state.sessions() as db:
-        rows = (await db.scalars(
-            select(HITLRequest).where(HITLRequest.status == "PENDING"))).all()
+        with tenant.system():
+            rows = (await db.scalars(
+                select(HITLRequest).where(HITLRequest.status == "PENDING"))).all()
     for row in rows:
+        tenant.current.set(row.org_id)
         if overdue(row):
             try:
                 await expire(state, row)
@@ -121,4 +129,6 @@ async def sweep(state):
                 await escalate(state, row)
             except Exception:
                 log.exception("Could not escalate request %s", row.id)
-    await warn(state, rows)
+    for org_id in {r.org_id for r in rows}:
+        with tenant.use(org_id):
+            await warn(state, [r for r in rows if r.org_id == org_id])

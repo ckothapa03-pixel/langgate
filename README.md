@@ -67,6 +67,21 @@ On first start, when there are no users, LangGate creates `operator`, `approver`
 and `auditor` with the password `langgate-dev` (set `STARTER_PASSWORD` before the first
 start to use another). For real use, run production mode below.
 
+## Organizations
+One installation can serve several organizations, each with its own requests, agents, policies,
+users, reports and audit entries. Existing data belongs to the first organization.
+
+- **Invite:** an admin opens Users and invites by email. The link works once, for 24 hours.
+- **Sign up:** set `ALLOW_SIGNUP=true` to show "Create an organization" on the sign-in page.
+- **Links:** set `APP_URL` to the address people open, and `SMTP_HOST` to send the emails. Without
+  a mail server in development the link is written to the API log
+  (`docker compose -f deploy/docker-compose.yml logs api`).
+
+Limits today: the built-in refund, replacement, visit and AI requests, and the alerts, work for the
+first organization only. Other organizations send requests through their own agents. Keep sign-up
+closed on a public server: separation is enforced by the application, not yet by the database.
+See `docs/ROADMAP.md`.
+
 ## Orders
 Docker looks every order up in a stand-in service before it is queued, and again when it is
 approved. It knows only these made-up orders (add more in `tools/orders.json`):

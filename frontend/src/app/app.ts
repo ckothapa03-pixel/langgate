@@ -42,6 +42,9 @@ import { Users } from './users';
         }
         <div class="who">
           <b>{{ user.username }}</b>
+          @if (organization(); as org) {
+            <small>{{ org.name }}</small>
+          }
           <small>{{ roleName(user.role) }}</small>
           <button (click)="view.set('password')">Account security</button>
           <button (click)="signOut()">Sign out</button>
@@ -85,7 +88,7 @@ import { Users } from './users';
                 <b class="num amber">{{ unknown().length }}</b> to check
               </p>
             </div>
-            @if (auth.canStart()) {
+            @if (auth.canStart() && organization()?.built_in_workflows) {
               <button class="primary" (click)="creating.set(!creating())">
                 {{ creating() ? 'Close' : 'New request' }}
               </button>
@@ -224,6 +227,7 @@ export class App {
   readonly stop = signal<EmergencyStop | null>(null);
   readonly actionState = executionLabel;
   readonly creating = signal(false);
+  readonly organization = signal<{ name: string; built_in_workflows: boolean } | null>(null);
   readonly urgent = computed(
     () => this.pending().filter((r) => ['HIGH', 'CRITICAL'].includes(r.risk_level)).length,
   );
@@ -252,12 +256,17 @@ export class App {
   });
 
   constructor() {
-    this.auth.restore(); // stay signed in after a page reload
+    // An emailed link opens the confirm or invitation screen, even in a signed-in browser.
+    if (/^#(verify|join)=/.test(location.hash)) this.auth.logout();
+    else this.auth.restore(); // stay signed in after a page reload
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));
     effect((onCleanup) => {
       // Nothing to listen to until two-step login is set up.
       if (this.username() && !this.auth.user()?.mfa_needed) {
+        untracked(() =>
+          this.api.organization().subscribe({ next: (o) => this.organization.set(o), error: () => {} }),
+        );
         onCleanup(untracked(() => this.events.listen(() => this.refresh())));
       }
     });
@@ -321,6 +330,7 @@ export class App {
     this.all.set([]);
     this.unknown.set([]);
     this.stop.set(null);
+    this.organization.set(null);
     this.notify('');
   }
 
