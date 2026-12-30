@@ -23,6 +23,8 @@ export interface HitlRequest {
   risk_level: string;
   summary: string;
   version: number;
+  tool_name: string;
+  created_by?: string | null;
   proposed_args: Record<string, unknown>;
   final_args: Record<string, unknown> | null;
   args_json_schema: {
@@ -67,6 +69,7 @@ export interface EmergencyStop {
 
 export interface Report {
   created: number;
+  executed: number;
   waiting_now: number;
   escalated_now: number;
   due_soon_now: number;
@@ -159,6 +162,7 @@ export interface Policy {
 
 export interface PolicyVersion {
   version: number;
+  tool_name: string;
   rules: PolicyRule[];
   changed_by: string;
   created_at: string;
@@ -234,7 +238,7 @@ export class ApiService {
   }
 
   organization() {
-    return this.http.get<{ name: string; members: number; workspace: string | null; built_in_workflows: boolean }>('/api/v1/organization');
+    return this.http.get<{ name: string; members: number; workspace: string | null; full_name: string | null; built_in_workflows: boolean }>('/api/v1/organization');
   }
 
   invite(email: string, role: string) {

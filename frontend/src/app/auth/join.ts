@@ -17,7 +17,6 @@ interface Invitation {
   imports: [AuthShell, Field, RouterLink],
   template: `
     <app-auth-shell>
-      <span class="badge big" aria-hidden="true">L</span>
       @if (invitation(); as invited) {
         <h1>Join {{ invited.organization }}</h1>
         <p class="lead">You've been invited to join this organization.</p>

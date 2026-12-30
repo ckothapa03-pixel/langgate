@@ -159,3 +159,11 @@ def test_csv_export_is_safe_for_excel_and_restricted(client):
     assert r.text.splitlines()[0].startswith("seq_id,request_id")
     assert "'=1+1" in r.text
     assert client.get("/api/v1/audit-logs?format=csv", headers=APPROVER).status_code == 403
+
+
+def test_the_report_counts_actions_that_ran_apart_from_approvals(client):  # noqa: F811
+    request_id = start(client)
+    before = client.get("/api/v1/reports?days=1", headers=ADMIN).json()
+    assert before["executed"] == 0
+    assert decide(client, request_id, "APPROVE").status_code == 200
+    assert client.get("/api/v1/reports?days=1", headers=ADMIN).json()["executed"] == 1

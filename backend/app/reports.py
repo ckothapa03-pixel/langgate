@@ -41,6 +41,8 @@ def summarise(rows: list, waiting: list) -> dict:
         "escalated_now": sum(1 for r in waiting if r.escalated_at),
         "due_soon_now": sum(1 for r in waiting if sla.due_soon(r)),
         "by_status": dict(by_status),
+        # Approved is not the same as done: this counts actions that really ran.
+        "executed": sum(1 for r in rows if r.execution_status == "DONE"),
         "median_decision_minutes":
             round(statistics.median(map(minutes, decided)), 1) if decided else None,
         "rejected_percent": round(100 * by_status["REJECTED"] / answered, 1) if answered else None,

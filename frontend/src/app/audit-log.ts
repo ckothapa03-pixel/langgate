@@ -8,6 +8,7 @@ import { ApiService, AuditEvent, Verification } from './api.service';
   imports: [DatePipe],
   template: `
     <section>
+      <h2>Audit log</h2>
       <div class="toolbar">
         <input #who type="text" placeholder="User" aria-label="User" (change)="filter('actor_id', who.value)" />
         <input #from type="date" title="From (UTC)" aria-label="From date (UTC)" (change)="filter('from', from.value)" />

@@ -6,183 +6,167 @@ import { FormControl, FormRecord, ReactiveFormsModule, Validators } from '@angul
 import { ApiService, Attempt, Decision, FieldValue, HitlRequest } from './api.service';
 import { AuthService } from './auth.service';
 import { executionLabel } from './execution-state';
+import { Icon } from './ui/icon';
 import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schema-fields';
 
 @Component({
   selector: 'app-review',
-  imports: [ReactiveFormsModule, DatePipe],
+  imports: [ReactiveFormsModule, DatePipe, Icon],
   template: `
-    <h2 class="title">{{ request().summary }}</h2>
-    <p class="meta">
-      <span class="pill" [class]="'pill ' + request().risk_level">{{ request().risk_level }} risk</span>
-      @if (!open()) {
-        <span class="pill" [class]="'pill ' + request().status">{{ statusName() }}</span>
-      } @else if (request().assigned_role; as role) {
-        <span class="pill">Needs {{ role.replace('_', ' ').toLowerCase() }}</span>
-      }
-    </p>
-
-    <dl class="order" aria-label="Request record">
-      <div><dt>Received</dt><dd>{{ request().created_at | date: 'dd MMM, HH:mm' }}</dd></div>
-      @if (!open()) {
-        @if (request().decided_at) {
-          <div><dt>Decided</dt><dd>{{ request().decided_at | date: 'dd MMM, HH:mm' }}</dd></div>
-          <div><dt>Decided by</dt><dd>{{ request().decided_by === 'SYSTEM' ? 'The system' : request().decided_by }}</dd></div>
-        }
-        @if (request().decision_reason) {
-          <div><dt>Reason</dt><dd>{{ request().decision_reason }}</dd></div>
-        }
-        <div>
-          <dt>Action</dt>
-          <dd class="execution" [class]="'execution ' + request().execution_status">{{ label(request().execution_status) }}</dd>
+    <div class="sheet">
+      <section class="facts" aria-labelledby="facts-h">
+        <div class="bar">
+          <h2 id="facts-h">Details</h2>
+          @if (open() && auth.canDecide()) {
+            <button class="link" [attr.aria-pressed]="editing()" (click)="toggleEdit()"><app-icon name="edit" />{{ editing() ? 'Done editing' : 'Edit' }}</button>
+          }
         </div>
-      }
-    </dl>
 
-    @if (request().context_snapshot.order; as order) {
-      <dl class="order" aria-label="Order details">
-        @if (order.customer) {
-          <div><dt>Customer</dt><dd>{{ order.customer }}</dd></div>
+        @if (!editing() && rawText() === null) {
+          <dl class="table" aria-label="Values">
+            @for (field of fields; track field.key) {
+              <div><dt>{{ field.label }}</dt><dd>{{ display(field) }}</dd></div>
+            }
+          </dl>
         }
-        @if (order.product) {
-          <div><dt>Product</dt><dd>{{ order.product }}</dd></div>
+
+        @if (editing()) {
+          <label class="rawswitch">
+            <span>Edit as JSON</span>
+            <input #raw type="checkbox" [checked]="rawText() !== null" (change)="toggleRaw(raw.checked)" />
+          </label>
         }
-        <div><dt>Paid</dt><dd>{{ order.currency }} {{ order.amount_paid.toFixed(2) }}</dd></div>
-        @if (order.warranty_until) {
-          <div [class.out]="!order.in_warranty">
-            <dt>Warranty</dt>
-            <dd>{{ order.in_warranty ? 'Valid until' : 'Ended on' }} {{ order.warranty_until }}</dd>
+        @if (rawText() !== null) {
+          <textarea #json rows="10" aria-label="Values as JSON" [value]="rawText()" [readOnly]="!open() || !auth.canDecide()" (input)="rawText.set(json.value)"></textarea>
+        }
+
+        <form class="fields" [formGroup]="form" [hidden]="!editing() || rawText() !== null">
+          @for (field of fields; track field.key) {
+            <label>
+              <span>{{ field.label }}@if (form.controls[field.key].disabled) { <i class="lock">locked</i> }</span>
+              @switch (field.kind) {
+                @case ('select') {
+                  <select [formControlName]="field.key">
+                    @for (option of field.options; track option) {
+                      <option [value]="option">{{ option }}</option>
+                    }
+                  </select>
+                }
+                @case ('boolean') {
+                  <input type="checkbox" [formControlName]="field.key" />
+                }
+                @case ('number') {
+                  <input type="number" [formControlName]="field.key" />
+                }
+                @case ('date') {
+                  <input type="date" [formControlName]="field.key" />
+                }
+                @default {
+                  <input type="text" [formControlName]="field.key" [placeholder]="field.kind === 'list' ? 'Separate with commas' : ''" />
+                }
+              }
+            </label>
+          }
+        </form>
+
+        @if (request().context_snapshot.order; as order) {
+          <dl class="table" aria-label="Order details">
+            @if (order.customer) {
+              <div><dt>Customer</dt><dd>{{ order.customer }}</dd></div>
+            }
+            @if (order.product) {
+              <div><dt>Product</dt><dd>{{ order.product }}</dd></div>
+            }
+            <div><dt>Paid</dt><dd>{{ order.currency }} {{ order.amount_paid.toFixed(2) }}</dd></div>
+            @if (order.warranty_until) {
+              <div [class.out]="!order.in_warranty">
+                <dt>Warranty</dt>
+                <dd>{{ order.in_warranty ? 'Valid until' : 'Ended on' }} {{ order.warranty_until }}</dd>
+              </div>
+            }
+          </dl>
+        }
+
+        <dl class="table" aria-label="Request record">
+          <div><dt>Received</dt><dd>{{ request().created_at | date: 'dd MMM, HH:mm' }}</dd></div>
+          @if (!open()) {
+            <div><dt>Status</dt><dd><span class="pill" [class]="'pill ' + request().status">{{ statusName() }}</span></dd></div>
+            @if (request().decided_at) {
+              <div><dt>Decided</dt><dd>{{ request().decided_at | date: 'dd MMM, HH:mm' }}</dd></div>
+              <div><dt>Decided by</dt><dd>{{ request().decided_by === 'SYSTEM' ? 'The system' : request().decided_by }}</dd></div>
+            }
+            @if (request().decision_reason) {
+              <div><dt>Reason</dt><dd>{{ request().decision_reason }}</dd></div>
+            }
+            <div><dt>Action</dt><dd class="execution" [class]="'execution ' + request().execution_status">{{ label(request().execution_status) }}</dd></div>
+          }
+        </dl>
+      </section>
+
+      <section class="why-panel" aria-labelledby="why-h">
+        <h2 id="why-h"><app-icon name="shield" />Why review is required</h2>
+        <p>
+          {{ request().risk_level.toLowerCase() }} risk actions wait for a person.
+          @if (request().assigned_role; as role) {
+            This one is assigned to the {{ role.replace('_', ' ').toLowerCase() }} role.
+          }
+        </p>
+        @if (share(); as s) {
+          <div class="gauge" role="img" [attr.aria-label]="s.text">
+            <span><i [style.width.%]="s.percent"></i></span>
+            <b>{{ s.text }}</b>
           </div>
         }
-      </dl>
-    } @else if (request().context_snapshot.agent) {
-      <p class="why">
-        <b>Sent by {{ request().context_snapshot.agent }}.</b>
-        {{ sentence(request().context_snapshot.agent_reason) }}
-      </p>
-    } @else {
-      <p class="why">This order was not checked: no order system is connected.</p>
-    }
-
-    @if (request().context_snapshot.complaint; as complaint) {
-      <blockquote>{{ complaint }}</blockquote>
-      <p class="why"><b>Why the assistant proposed this.</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>
-    }
-
-    @if (open() && auth.canDecide()) {
-      <label class="rawswitch">
-        <span>Edit as JSON</span>
-        <input #raw type="checkbox" (change)="toggleRaw(raw.checked)" />
-      </label>
-    }
-
-    @if (rawText() !== null) {
-      <textarea
-        #json
-        rows="10"
-        [value]="rawText()"
-        [readOnly]="!open() || !auth.canDecide()"
-        (input)="rawText.set(json.value)"
-      ></textarea>
-    }
-
-    @if (!open()) {
-      <dl class="order" aria-label="Values">
-        @for (field of fields; track field.key) {
-          <div><dt>{{ field.label }}</dt><dd>{{ display(field) }}</dd></div>
+        @if (request().context_snapshot.complaint; as complaint) {
+          <blockquote>{{ complaint }}</blockquote>
+          <p class="why"><b>Why the assistant proposed this.</b> {{ request().context_snapshot.ai_reason }} Check it before you approve.</p>
+        } @else if (request().context_snapshot.agent) {
+          <p class="why"><b>Sent by {{ request().context_snapshot.agent }}.</b> {{ sentence(request().context_snapshot.agent_reason) }}</p>
+        } @else if (!request().context_snapshot.order) {
+          <p class="why">This order was not checked: no order system is connected.</p>
         }
-      </dl>
-    }
 
-    <form class="fields" [formGroup]="form" [hidden]="!open() || rawText() !== null">
-      @for (field of fields; track field.key) {
-        <label>
-          <span>{{ field.label }}@if (form.controls[field.key].disabled) { <i class="lock">locked</i> }</span>
-          @switch (field.kind) {
-            @case ('select') {
-              <select [formControlName]="field.key">
-                @for (option of field.options; track option) {
-                  <option [value]="option">{{ option }}</option>
-                }
-              </select>
-            }
-            @case ('boolean') {
-              <input type="checkbox" [formControlName]="field.key" />
-            }
-            @case ('number') {
-              <input type="number" [formControlName]="field.key" />
-            }
-            @case ('date') {
-              <input type="date" [formControlName]="field.key" />
-            }
-            @default {
-              <input
-                type="text"
-                [formControlName]="field.key"
-                [placeholder]="field.kind === 'list' ? 'Separate with commas' : ''"
-              />
-            }
+        @if (open()) {
+          <label class="note">
+            <span>Decision note</span>
+            <textarea #reason rows="4" placeholder="Required to edit or reject" [disabled]="!auth.canDecide()"></textarea>
+          </label>
+          @if (error()) {
+            <p class="error" role="alert">{{ error() }}</p>
           }
-        </label>
-      }
-    </form>
+          <div class="verdict">
+            <p><app-icon name="lock" />Nothing has been sent yet.</p>
+            @if (auth.canDecide()) {
+              <button class="reject" [disabled]="busy()" (click)="submit(true, reason.value)">Reject</button>
+              <button class="primary approve" [disabled]="busy() || (rawText() === null && form.invalid)" (click)="submit(false, reason.value)">
+                {{ rawText() === null && hasChanges() ? 'Save changes and approve' : 'Approve' }}
+              </button>
+            } @else {
+              <p>Your role can view requests but not decide them.</p>
+            }
+          </div>
+        }
+      </section>
+    </div>
 
     @if (rawText() === null && hasChanges() && !stopped()) {
       <h3>Before and after</h3>
       <table>
-        <tr>
-          <th>Field</th>
-          <th>Agent proposed</th>
-          <th>{{ open() ? 'Your version' : 'Final' }}</th>
-        </tr>
+        <tr><th>Field</th><th>Agent proposed</th><th>{{ open() ? 'Your version' : 'Final' }}</th></tr>
         @for (field of fields; track field.key) {
-          <tr [class.changed]="changed(field)">
-            <td>{{ field.label }}</td>
-            <td>{{ proposed(field) }}</td>
-            <td>{{ value(field.key) }}</td>
-          </tr>
+          <tr [class.changed]="changed(field)"><td>{{ field.label }}</td><td>{{ proposed(field) }}</td><td>{{ value(field.key) }}</td></tr>
         }
       </table>
     }
 
-    @if (!open()) {
-      @if (attempts().length) {
-        <h3>Execution attempts</h3>
-        <table>
-          <tr><th>Try</th><th>Started</th><th>Result</th><th>Details</th></tr>
-          @for (a of attempts(); track a.number) {
-            <tr>
-              <td>{{ a.number }}</td>
-              <td>{{ a.started_at | date: 'dd MMM, HH:mm:ss' }}</td>
-              <td>{{ outcome(a.outcome) }}</td>
-              <td>{{ a.note }}</td>
-            </tr>
-          }
-        </table>
-      }
-    } @else {
-    <label>
-      <span>Reason</span>
-      <input
-        #reason
-        type="text"
-        placeholder="Required to edit or reject"
-        [disabled]="!auth.canDecide()"
-      />
-    </label>
-
-    @if (error()) {
-      <p class="error">{{ error() }}</p>
-    }
-
-    @if (auth.canDecide()) {
-      <button [disabled]="busy() || (rawText() === null && form.invalid)" (click)="submit(false, reason.value)">
-        {{ rawText() === null && hasChanges() ? 'Save changes and approve' : 'Approve' }}
-      </button>
-      <button class="reject" [disabled]="busy()" (click)="submit(true, reason.value)">Reject</button>
-    } @else {
-      <p>Your role can view requests but not decide them.</p>
-    }
+    @if (!open() && attempts().length) {
+      <h3>Execution attempts</h3>
+      <table>
+        <tr><th>Try</th><th>Started</th><th>Result</th><th>Details</th></tr>
+        @for (a of attempts(); track a.number) {
+          <tr><td>{{ a.number }}</td><td>{{ a.started_at | date: 'dd MMM, HH:mm:ss' }}</td><td>{{ outcome(a.outcome) }}</td><td>{{ a.note }}</td></tr>
+        }
+      </table>
     }
   `,
 })
@@ -220,6 +204,25 @@ export class Review implements OnInit {
         control.disable();
       }
     }
+  }
+
+  readonly editing = signal(false);
+
+  // Leaving edit mode keeps what was changed; "Before and after" lists it.
+  toggleEdit() {
+    this.editing.set(!this.editing());
+    if (!this.editing()) this.rawText.set(null);
+  }
+
+  // How much of what was paid is being refunded. Shown only when both numbers are known.
+  share(): { percent: number; text: string } | null {
+    const order = this.request().context_snapshot.order;
+    const amount = Number((this.request().final_args ?? this.request().proposed_args)['refund_amount']);
+    if (!order?.amount_paid || !(amount > 0)) return null;
+    return {
+      percent: Math.min(100, (100 * amount) / order.amount_paid),
+      text: `${order.currency} ${amount.toFixed(2)} of ${order.amount_paid.toFixed(2)} paid`,
+    };
   }
 
   statusName() {

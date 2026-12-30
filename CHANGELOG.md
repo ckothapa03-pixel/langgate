@@ -1,6 +1,10 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- New design across the whole app: public home page, stone-gate sign-in pages, an Overview screen,
+  full-page review of a request, search and alerts, and layouts for phones. Fonts are bundled
+  (Newsreader, Instrument Sans and IBM Plex Mono, SIL Open Font License).
+- Reports include how many actions actually ran.
 - Forgot password: a one-time link, valid for 1 hour, that ends all sign-ins
 - An approved action runs only from the workflow state the reviewer saw
 - Forwarded visitor addresses are trusted only from private networks

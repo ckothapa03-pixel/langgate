@@ -11,7 +11,6 @@ import { AuthShell } from './shell';
   imports: [AuthShell, Field, RouterLink],
   template: `
     <app-auth-shell>
-      <span class="badge big" aria-hidden="true">L</span>
       <h1>Forgot your password?</h1>
       <p class="lead">We will email you a link to choose a new one.</p>
       @if (sent()) {
@@ -49,7 +48,6 @@ export class ForgotPassword {
   imports: [AuthShell, Field, RouterLink],
   template: `
     <app-auth-shell>
-      <span class="badge big" aria-hidden="true">L</span>
       <h1>Choose a new password</h1>
       <p class="lead">This signs you out everywhere else.</p>
       @if (token) {

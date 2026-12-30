@@ -1,42 +1,57 @@
-// The frame shared by the signed-out pages: header, network backdrop, card and footer.
+// The frame shared by the signed-out pages: header, the gateway scene and the stone tablet.
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Arches } from '../ui/arches';
+import { Icon } from '../ui/icon';
+import { Logo } from '../ui/logo';
 
 @Component({
   selector: 'app-auth-shell',
-  imports: [RouterLink],
+  imports: [RouterLink, Arches, Icon, Logo],
   template: `
     <header>
-      <a class="logo" routerLink="/signin"><span class="badge" aria-hidden="true">L</span>LangGate</a>
+      <a routerLink="/"><app-logo variant="arches" /></a>
       <nav>
         <a href="https://github.com/ckothapa03-pixel/langgate#readme" target="_blank" rel="noopener">Documentation</a>
-        <a class="outline" routerLink="/signin">Sign in</a>
+        <a class="pill-link" routerLink="/signin">Sign in</a>
       </nav>
     </header>
 
+    <svg class="branch" viewBox="0 0 420 170" aria-hidden="true">
+      <path d="M420 8C340 10 300 60 210 58S90 96 30 120M300 42c-20 30-40 45-80 62M210 58c-20-30-55-42-90-44M350 20c0 40-14 60-34 80" />
+      @for (leaf of leaves; track $index) {
+        <ellipse [attr.cx]="leaf[0]" [attr.cy]="leaf[1]" rx="11" ry="5" [attr.transform]="'rotate(' + leaf[2] + ' ' + leaf[0] + ' ' + leaf[1] + ')'" />
+      }
+    </svg>
+
     <main>
-      <svg class="network" viewBox="0 0 1600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <path d="M230 270 360 245 570 320 480 345 380 480 225 275M230 270 500 480 380 480M360 245 340 470 420 540 480 345 500 480 560 590
-                 M200 600 420 540 410 675 200 600M420 540 640 590 480 345M1000 120 1230 150 1100 215 1000 120M1100 215 1145 315 1230 150 1375 330
-                 1145 315 1000 270M1145 315 1065 395 1000 360M1145 315 1250 490 1085 505 1065 395M1250 490 1380 555M1085 505 1330 570" />
-        <g>
-          <circle cx="230" cy="270" r="5" /><circle cx="360" cy="245" r="6" /><circle cx="480" cy="345" r="6" />
-          <circle cx="225" cy="375" r="5" /><circle cx="340" cy="470" r="6" /><circle cx="500" cy="480" r="5" />
-          <circle cx="420" cy="540" r="6" /><circle cx="200" cy="600" r="6" /><circle cx="410" cy="675" r="6" />
-          <circle cx="1230" cy="150" r="6" /><circle cx="1100" cy="215" r="6" /><circle cx="1145" cy="315" r="6" />
-          <circle cx="1375" cy="330" r="6" /><circle cx="1065" cy="395" r="6" /><circle cx="1250" cy="490" r="6" />
-          <circle cx="1085" cy="505" r="5" /><circle cx="1380" cy="555" r="5" />
-        </g>
-      </svg>
-      <div class="card"><ng-content /></div>
+      <aside>
+        <p class="slogan">Agents propose.<br />You <span>decide.</span></p>
+        <p>A governance platform for AI agents to plan, act, and execute with your approval.</p>
+        <ul>
+          <li><app-icon name="layers" />Plan with AI agents</li>
+          <li><app-icon name="shield" />Review before execution</li>
+          <li><app-icon name="check" />Run only what you approve</li>
+        </ul>
+      </aside>
+      <app-arches />
+      <div class="card">
+        <app-logo variant="arches" class="crest" aria-hidden="true" />
+        <ng-content />
+      </div>
     </main>
 
     <footer>
-      <span>LangGate</span><span aria-hidden="true">·</span>
       <a href="https://github.com/ckothapa03-pixel/langgate/blob/main/LICENSE" target="_blank" rel="noopener">Open source under MIT License</a>
-      <span aria-hidden="true">·</span>
       <a href="https://github.com/ckothapa03-pixel/langgate" target="_blank" rel="noopener">GitHub</a>
     </footer>
   `,
 })
-export class AuthShell {}
+export class AuthShell {
+  // x, y and angle of each leaf along the branch.
+  readonly leaves = [
+    [384, 14, 30], [362, 28, -40], [338, 16, -20], [322, 52, 60], [306, 88, -50], [330, 96, 35], [298, 34, -55], [276, 66, 40],
+    [262, 82, -35], [240, 96, 25], [218, 112, -45], [250, 52, 50], [226, 46, -30], [196, 72, 40], [176, 40, -50], [156, 20, 20],
+    [128, 8, -35], [118, 28, 45], [160, 72, -25], [128, 90, 30], [100, 86, -45], [78, 110, 35], [52, 106, -30], [30, 122, 15],
+  ];
+}

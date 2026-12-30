@@ -2,6 +2,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, OnInit, output, signal } from '@angular/core';
 import { Agent, ApiService, EmergencyStop } from './api.service';
+import { ask } from './ui/confirm';
 
 @Component({
   selector: 'app-agents',
@@ -120,12 +121,12 @@ export class Agents implements OnInit {
     });
   }
 
-  toggle(enabled: boolean, reason: HTMLInputElement) {
+  async toggle(enabled: boolean, reason: HTMLInputElement) {
     if (!reason.value.trim()) {
       this.stopError.set('Please enter a reason.');
       return;
     }
-    if (enabled && !confirm('Stop all agent actions now?')) return;
+    if (enabled && !(await ask('Stop all agent actions now?', 'Stop everything'))) return;
     this.stopError.set('');
     this.api.setEmergencyStop(enabled, reason.value.trim()).subscribe({
       next: (s) => {
@@ -166,8 +167,8 @@ export class Agents implements OnInit {
     });
   }
 
-  replace(agent: Agent) {
-    if (!confirm(`Replace the key for ${agent.name}? The old key stops working.`)) return;
+  async replace(agent: Agent) {
+    if (!(await ask(`Replace the key for ${agent.name}? The old key stops working.`, 'Replace key'))) return;
     this.api.newAgentKey(agent.name).subscribe({ next: ({ key }) => this.show(key), error: (e) => this.fail(e) });
   }
 
@@ -190,9 +191,9 @@ export class Agents implements OnInit {
     return (when.getTime() > Date.now() ? 'Key expires ' : 'Key expired ') + when.toLocaleDateString();
   }
 
-  setLimits(agent: Agent, tools: string, days: string) {
+  async setLimits(agent: Agent, tools: string, days: string) {
     // Saving replaces both limits, so say so before an expiry is removed by an empty box.
-    if (!days && agent.expires_at && !confirm(`Remove the expiry for ${agent.name}?`)) return;
+    if (!days && agent.expires_at && !(await ask(`Remove the expiry for ${agent.name}?`, 'Remove expiry'))) return;
     const names = tools.split(',').map((t) => t.trim()).filter(Boolean);
     this.error.set('');
     this.api.setAgentLimits(agent.name, names, days ? Number(days) : null).subscribe({
@@ -202,8 +203,8 @@ export class Agents implements OnInit {
     });
   }
 
-  disable(agent: Agent) {
-    if (!confirm(`Disable ${agent.name}?`)) return;
+  async disable(agent: Agent) {
+    if (!(await ask(`Disable ${agent.name}?`, 'Disable'))) return;
     this.api.disableAgent(agent.name).subscribe({ next: () => this.show(''), error: (e) => this.fail(e) });
   }
 }

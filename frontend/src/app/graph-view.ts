@@ -1,19 +1,17 @@
-// Draws the workflow as a track with a barrier at the approval step. Enough for a straight-line graph;
+// Draws the workflow as a row of gates. Enough for a straight-line graph;
 // use a graph library (e.g. Cytoscape) once workflows branch.
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { ApiService, GraphNode } from './api.service';
+import { GateKind, GateMark } from './ui/gates';
 
 @Component({
   selector: 'app-graph',
+  imports: [GateMark],
   template: `
     <ol class="track">
       @for (node of nodes(); track node.id) {
         <li [class]="node.state" [class.gate]="isGate(node.id)">
-          @if (isGate(node.id)) {
-            <span class="boom" [class.open]="node.state === 'done'" aria-hidden="true"></span>
-          } @else {
-            <span class="dot" aria-hidden="true"></span>
-          }
+          <app-gate-mark [kind]="kind($index)" />
           <b>{{ label(node.id) }}</b>
           <small>{{ node.text ?? stateName(node.state) }}</small>
         </li>
@@ -34,6 +32,13 @@ export class GraphView {
       const sub = this.api.graph(this.requestId()).subscribe((g) => this.nodes.set(g.nodes));
       onCleanup(() => sub.unsubscribe());
     });
+  }
+
+  // First step proposes, the approval step reviews, the last one executes.
+  kind(index: number): GateKind {
+    const node = this.nodes()[index];
+    if (this.isGate(node.id)) return 'review';
+    return node.id.includes('end') ? 'execute' : 'propose';
   }
 
   isGate(id: string) {

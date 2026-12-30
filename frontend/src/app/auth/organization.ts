@@ -14,7 +14,6 @@ import { AuthShell } from './shell';
       @if (email()) {
         <p class="verified">✓ Email verified</p>
       }
-      <span class="badge big" aria-hidden="true">L</span>
       <h1>Create your organization</h1>
       <p class="lead">Set up your private LangGate workspace.</p>
 

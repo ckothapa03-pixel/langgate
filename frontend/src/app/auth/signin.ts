@@ -16,7 +16,6 @@ const PROVIDER_ERRORS: Record<string, string> = {
   imports: [AuthShell, Field, Providers, RouterLink],
   template: `
     <app-auth-shell>
-      <span class="badge big" aria-hidden="true">L</span>
       <h1>Sign in to LangGate</h1>
       <p class="lead">Secure and govern your AI agent operations.</p>
       @if (notice()) {

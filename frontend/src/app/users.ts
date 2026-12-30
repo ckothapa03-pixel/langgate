@@ -8,7 +8,7 @@ import { AuthService } from './auth.service';
   selector: 'app-users',
   template: `
     <section>
-      <h2>Users</h2>
+      <h2>Team</h2>
       @if (message()) {
         <p class="message">{{ message() }}</p>
       }

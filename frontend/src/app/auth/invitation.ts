@@ -9,7 +9,6 @@ import { AuthShell } from './shell';
   imports: [AuthShell, Field, RouterLink],
   template: `
     <app-auth-shell>
-      <span class="badge big" aria-hidden="true">L</span>
       <h1>Accept your invitation</h1>
       <p class="lead">Open the link in your invitation email, or paste it here.</p>
       <form (submit)="open($event, link.value())">

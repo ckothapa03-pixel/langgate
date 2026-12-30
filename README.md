@@ -10,7 +10,11 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 ## Screenshots
 **Sign up:** create an account, confirm the email, set up your organization.
 
+![Home page](docs/screenshots/home.png)
+
 ![Sign-up page](docs/screenshots/signup.png)
+
+![Overview](docs/screenshots/overview.png)
 
 **Review:** the order's details, the agent's proposal, and your version before and after.
 
@@ -28,7 +32,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 
 ![Agents](docs/screenshots/agents.png)
 
-**Users:** admins manage accounts and roles.
+**Team:** admins manage accounts and roles.
 
 ![User management](docs/screenshots/users.png)
 
@@ -77,7 +81,7 @@ users, reports and audit entries. Existing data belongs to the first organizatio
 
 - **Forgot password:** *Forgot password?* on the sign-in page emails a link that works once, for
   one hour. Setting a new password signs out every earlier session; two-step login stays on.
-- **Invite:** an admin opens Users and invites by email. The link works once, for 24 hours.
+- **Invite:** an admin opens Team and invites by email. The link works once, for 24 hours.
 - **Sign up:** set `ALLOW_SIGNUP=true` to open the "Create your account" page. After confirming the
   email address, the person sets up the organization (name, slug, type, team size, workspace).
 - **Links:** set `APP_URL` to the address people open, and `SMTP_HOST` to send the emails. Without
@@ -167,7 +171,7 @@ nothing was sent. A server error or a timeout marks the request UNKNOWN for an a
 
 ## Two-step login, escalation and reports
 - **Two-step login:** *Account security* in the side menu. Save the recovery codes it shows.
-  An admin can reset it on the *Users* screen if someone loses their phone.
+  An admin can reset it on the *Team* screen if someone loses their phone.
   `REQUIRE_MFA=true` makes approvers and admins set it up (not together with single sign-on).
 - **Escalation:** after half the time limit, a second alert goes to your alert channels, for
   every risk level. Change the share with `ESCALATE_AT` (`0` turns it off).

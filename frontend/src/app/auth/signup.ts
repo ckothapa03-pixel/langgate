@@ -10,9 +10,8 @@ import { AuthShell } from './shell';
   imports: [AuthShell, Field, Providers, RouterLink],
   template: `
     <app-auth-shell>
-      <span class="badge big" aria-hidden="true">L</span>
       <h1>Create your LangGate account</h1>
-      <p class="lead">Secure and govern your AI agent operations.</p>
+      <p class="lead">Start governing your AI agents today.</p>
 
       @if (sent()) {
         <p class="message" role="status">Check your email. If that address can be used, we sent it a link that works for 24 hours.</p>

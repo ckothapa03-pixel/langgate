@@ -6,6 +6,7 @@ import { ForgotPassword, ResetPassword } from './auth/password';
 import { CreateOrganization } from './auth/organization';
 import { SignIn } from './auth/signin';
 import { SignUp } from './auth/signup';
+import { Landing } from './landing';
 
 export const routes: Routes = [
   { path: 'signin', component: SignIn, title: 'Sign in to LangGate' },
@@ -15,6 +16,6 @@ export const routes: Routes = [
   { path: 'join', component: Join, title: 'Join your organization' },
   { path: 'forgot', component: ForgotPassword, title: 'Forgot your password' },
   { path: 'reset', component: ResetPassword, title: 'Choose a new password' },
-  { path: '', component: SignIn, title: 'LangGate' },
+  { path: '', component: Landing, title: 'LangGate: agents propose, you decide' },
   { path: '**', redirectTo: '' },
 ];
