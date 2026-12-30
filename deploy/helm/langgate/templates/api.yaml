@@ -25,6 +25,7 @@ spec:
             - { name: APP_ENV, value: production }
             - { name: COOKIE_SECURE, value: "true" }
             - { name: LOG_FORMAT, value: json }
+            - { name: FORWARDED_ALLOW_IPS, value: {{ .Values.forwardedAllowIps | quote }} }
           startupProbe:
             httpGet: { path: /ready, port: 8000 }
             failureThreshold: 30

@@ -203,6 +203,16 @@ async def reconcile(state):
                              expected=("UNKNOWN",))
 
 
+def as_approved(row: HITLRequest, snapshot) -> bool:
+    """Is the workflow still waiting at exactly the point, with exactly the action, that was shown
+    to the reviewer? The saved workflow state is separate from our tables, so both are checked."""
+    if not snapshot.next or snapshot.config["configurable"].get("checkpoint_id") != row.checkpoint_id:
+        return False
+    waiting = [i.value for task in snapshot.tasks for i in task.interrupts]
+    return (len(waiting) == 1 and waiting[0].get("tool_name") == row.tool_name
+            and waiting[0].get("proposed_args") == row.proposed_args)
+
+
 async def run(state, request_id: str) -> dict | None:
     """Resume the workflow for a job. Returns its output, or None if another server has it."""
     job = await take(state.sessions, request_id)
@@ -217,6 +227,16 @@ async def run(state, request_id: str) -> dict | None:
             status = "FAILED" if job.attempts == 1 else "UNKNOWN"  # an earlier try may have run
             message = "Emergency stop is on, so this was not run."
             await settle(state, row, job, status, event=status, actor="SYSTEM", note=message)
+            raise Unconfirmed(message, status)
+        snapshot = await state.graph.aget_state(config)
+        if not as_approved(row, snapshot):
+            # Nothing is sent from a state the reviewer did not see.
+            untouched = job.attempts == 1 and snapshot.next
+            status = "FAILED" if untouched else "UNKNOWN"
+            message = "The workflow no longer matches what was approved, so this was not run."
+            log.error("Checkpoint mismatch for %s", row.id)
+            await settle(state, row, job, status, event="CHECKPOINT_MISMATCH", actor="SYSTEM",
+                         note=message)
             raise Unconfirmed(message, status)
         if row.workflow_name != "external_action_v1":  # an agent's own try is recorded when reported
             async with state.sessions() as db:

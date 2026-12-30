@@ -36,6 +36,10 @@ bypass Row-Level Security.
 - Backups made as such a user need `PGOPTIONS="-c app.org=*" pg_dump --enable-row-security`.
 - Dumps and restores use `--no-privileges`; the grants are made again when the API starts.
 
+## Visitor addresses
+The sign-in limit counts by address. The API believes a forwarded address only from the networks in
+`FORWARDED_ALLOW_IPS` (default: private ones). Set it to your proxy's network if yours differs.
+
 ## Watch
 | Sign | Meaning | Do |
 | --- | --- | --- |

@@ -14,10 +14,9 @@ prove it is production ready: see the release conditions at the end.
 
 ## Found in the review of Dec 30, 2026
 - [x] A request key was unique across all organizations, so two could collide (fixed, 0022)
-- [ ] A resume continues from the thread's newest checkpoint; the approved checkpoint ID is only
-      recorded, not enforced
-- [ ] The API trusts forwarded client addresses from anyone, so the per-address sign-in limit can
-      be avoided by calling the API directly
+- [x] Nothing runs unless the workflow still waits at the approved checkpoint with the approved
+      action
+- [x] Forwarded client addresses are only trusted from private networks (`FORWARDED_ALLOW_IPS`)
 - [ ] The first execution try runs inside the web request, not in a worker
 - [ ] LangGraph checkpoint tables have no Row-Level Security
 - [ ] The audit hash chain and the Redis channel are shared by all organizations (reads are filtered)
@@ -27,7 +26,7 @@ prove it is production ready: see the release conditions at the end.
 - [x] Fencing: only the server that holds a job can save its result
 - [ ] Failed settlement handling. Partly: the recovery sweep repairs it; no fault-injection test
 - [x] Durable attempt history
-- [ ] Recovery tied to the exact approved checkpoint
+- [x] Execution tied to the exact approved checkpoint
 - [ ] Persistent downstream idempotency. Partly: one key per case is sent; your service must keep it
 - [x] Automatic external reconciliation (needs the status endpoint in your service)
 - [ ] Background workers. Partly: retries run in the background; the first try runs in the request
@@ -43,7 +42,7 @@ prove it is production ready: see the release conditions at the end.
 - [ ] Mandatory MFA for privileged users. Partly: `REQUIRE_MFA` exists and is off by default
 - [ ] Step-up sign-in for sensitive admin actions
 - [ ] SSO identity and issuer hardening. Partly: bound to issuer and subject
-- [ ] Trusted reverse proxy configuration
+- [x] Trusted reverse proxy configuration (default: private networks; narrow it for your setup)
 - [x] Rate limiting that can fail closed
 - [ ] API key expiry and scopes. Partly: agent keys have expiry and allowed tools
 - [ ] Secret manager integration. Partly: secrets can be read from mounted files
@@ -122,7 +121,7 @@ Keep sign-up closed on a public server until an independent isolation review is 
 - [x] Sign in, create an organization, confirm the email address
 - [x] Confirm password, accept terms (link your own with `TERMS_URL` and `PRIVACY_URL`)
 - [x] Invitations by email; sign-up can be switched off
-- [ ] Forgot and reset password
+- [x] Forgot and reset password (two-step login stays on)
 - [x] Continue with Google and GitHub (needs your OAuth keys; not yet tried against the real services)
 - [ ] Single sign-on per organization (today: one for the installation)
 - [ ] Remember me, list of sessions and devices

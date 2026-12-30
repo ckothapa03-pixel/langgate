@@ -257,7 +257,7 @@ export class App {
 
   constructor() {
     // An emailed link opens the confirm or invitation screen, even in a signed-in browser.
-    if (/^\/(verify|join)$/.test(location.pathname) && location.hash) this.auth.logout();
+    if (/^\/(verify|join|reset)$/.test(location.pathname) && location.hash) this.auth.logout();
     else this.auth.restore(); // stay signed in after a page reload
     const clock = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(clock));

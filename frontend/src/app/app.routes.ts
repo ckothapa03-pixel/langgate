@@ -2,6 +2,7 @@
 import { Routes } from '@angular/router';
 import { PasteInvitation } from './auth/invitation';
 import { Join } from './auth/join';
+import { ForgotPassword, ResetPassword } from './auth/password';
 import { CreateOrganization } from './auth/organization';
 import { SignIn } from './auth/signin';
 import { SignUp } from './auth/signup';
@@ -12,6 +13,8 @@ export const routes: Routes = [
   { path: 'verify', component: CreateOrganization, title: 'Create your organization' },
   { path: 'invitation', component: PasteInvitation, title: 'Accept your invitation' },
   { path: 'join', component: Join, title: 'Join your organization' },
+  { path: 'forgot', component: ForgotPassword, title: 'Forgot your password' },
+  { path: 'reset', component: ResetPassword, title: 'Choose a new password' },
   { path: '', component: SignIn, title: 'LangGate' },
   { path: '**', redirectTo: '' },
 ];

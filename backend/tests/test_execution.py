@@ -139,3 +139,23 @@ def test_old_sign_ins_end_even_when_active(client, monkeypatch):  # noqa: F811
     assert client.post("/api/v1/auth/refresh").status_code == 200
     monkeypatch.setattr(auth, "MAX_SESSION_SECONDS", 0)
     assert client.post("/api/v1/auth/refresh").status_code == 401
+
+
+@pytest.mark.parametrize("change", [{"checkpoint_id": "some-other-checkpoint"},
+                                    {"proposed_args": args(1)}])
+def test_nothing_runs_from_a_state_the_reviewer_did_not_see(client, monkeypatch, change):  # noqa: F811
+    sent = []
+    monkeypatch.setattr(actions, "execute", lambda *a, **k: sent.append(a))
+    rid = start(client)
+
+    @in_first_organization
+    async def tamper():
+        async with client.app.state.sessions() as db:
+            await db.execute(update(HITLRequest).where(HITLRequest.id == rid).values(**change))
+            await db.commit()
+
+    client.portal.call(tamper)
+    r = decide(client, rid, "APPROVE")
+    assert r.status_code == 502 and "no longer matches" in r.text, r.text
+    assert not sent and status(client, rid) == "FAILED"
+    assert not rows(client, OrderLock) and chain_ok(client)

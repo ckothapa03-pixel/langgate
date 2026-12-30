@@ -12,15 +12,16 @@ import secrets
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from . import audit, auth, notify, policies, ratelimit, settings, tenant
 from .db import Account, Invite, Organization
 
 LINK_SECONDS = 24 * 60 * 60
+RESET_SECONDS = 60 * 60
 EMAIL = re.compile(r"[a-z0-9_.+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
 SENT = "If that address can be used, we have sent it a link."
 log = logging.getLogger("langgate.accounts")
@@ -43,19 +44,20 @@ def check_password(password: str):
         raise HTTPException(422, f"Use at least {settings.MIN_PASSWORD} characters")
 
 
-async def send_link(email: str, subject: str, path: str, token: str):
+async def send_link(email: str, subject: str, path: str, token: str, lasts: str = "24 hours"):
     # The address comes from our own setting, never from the request's Host header.
     link = f"{os.getenv('APP_URL', 'http://localhost:4200').rstrip('/')}/{path}#token={token}"
     if os.getenv("SMTP_HOST"):
         await asyncio.to_thread(
-            notify.send_email, f"{subject}: {link}\n\nThe link works once, for 24 hours.", email, subject)
+            notify.send_email, f"{subject}: {link}\n\nThe link works once, for {lasts}.", email, subject)
     elif settings.production():
         log.error("Cannot send %s: set SMTP_HOST", path)
     else:  # local development has no mail server
         log.warning("No mail server, so here is the %s link: %s", path, link)
 
 
-async def create_invite(sessions, kind: str, email: str, data: dict) -> str:
+async def create_invite(sessions, kind: str, email: str, data: dict,
+                        seconds: int = LINK_SECONDS) -> str:
     token = secrets.token_urlsafe(32)
     async with sessions() as db:
         await db.execute(delete(Invite).where(Invite.expires_at <= time.time()))
@@ -64,7 +66,7 @@ async def create_invite(sessions, kind: str, email: str, data: dict) -> str:
             if old.data.get("org_id") == data.get("org_id"):
                 await db.delete(old)
         db.add(Invite(token_hash=hashlib.sha256(token.encode()).hexdigest(), kind=kind,
-                      email=email, data=data, expires_at=time.time() + LINK_SECONDS))
+                      email=email, data=data, expires_at=time.time() + seconds))
         await db.commit()
     return token
 
@@ -195,6 +197,53 @@ async def verify(body: Verify, request: Request):
         await audit.append(sessions, request_id=org_id, thread_id="organization",
                            event_type="ORG_CREATED", actor_id=invite.email)
     return {"username": invite.email, "organization": name}
+
+
+class Forgot(BaseModel):
+    email: str = Field(max_length=128)
+
+
+@router.post("/auth/forgot", status_code=202)
+async def forgot_password(body: Forgot, request: Request, after: BackgroundTasks):
+    email = clean_email(body.email)
+    await limit(request, "forgot", email)
+    sessions = request.app.state.sessions
+    async with sessions() as db:
+        with tenant.system():
+            row = await db.get(Account, email)
+    if row and row.active:
+        token = await create_invite(sessions, "reset", email, {"version": row.session_version},
+                                    RESET_SECONDS)
+        # Sent after the answer, so its timing does not show whether the account exists.
+        after.add_task(send_link, email, "Reset your LangGate password", "reset", token, "1 hour")
+    return {"message": SENT}
+
+
+class Reset(Token):
+    password: str = Field(max_length=128)
+
+
+@router.post("/auth/reset", status_code=204)
+async def reset_password(body: Reset, request: Request):
+    """Sets a new password and ends every sign-in. Two-step login stays on."""
+    check_password(body.password)
+    fields = await asyncio.to_thread(auth.password_fields, body.password)
+    sessions = request.app.state.sessions
+    wrong = HTTPException(400, "This link is wrong, used or too old. Ask for a new one.")
+    async with sessions() as db:
+        invite = await claim_invite(db, body.token, "reset")
+        with tenant.system():
+            row = await db.get(Account, invite.email)
+        # A password changed or an account disabled since the link was sent cancels it.
+        if not row or not row.active or row.session_version != invite.data["version"]:
+            raise wrong
+        with tenant.use(row.org_id):
+            await db.execute(update(Account).where(Account.username == row.username)
+                             .values(session_version=Account.session_version + 1, **fields))
+            await db.commit()
+    with tenant.use(row.org_id):
+        await audit.append(sessions, request_id=row.username, thread_id="users",
+                           event_type="PASSWORD_RESET", actor_id=row.username)
 
 
 class NewInvitation(BaseModel):

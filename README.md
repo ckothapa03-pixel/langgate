@@ -75,6 +75,8 @@ start to use another). For real use, run production mode below.
 One installation can serve several organizations, each with its own requests, agents, policies,
 users, reports and audit entries. Existing data belongs to the first organization.
 
+- **Forgot password:** *Forgot password?* on the sign-in page emails a link that works once, for
+  one hour. Setting a new password signs out every earlier session; two-step login stays on.
 - **Invite:** an admin opens Users and invites by email. The link works once, for 24 hours.
 - **Sign up:** set `ALLOW_SIGNUP=true` to open the "Create your account" page. After confirming the
   email address, the person sets up the organization (name, slug, type, team size, workspace).

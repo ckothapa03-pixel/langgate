@@ -12,6 +12,8 @@ existingSecret: langgate-secrets
 
 apiReplicas: 2
 uiReplicas: 2
+# Only these may tell the API a visitor's address. Narrow it to your cluster's pod network.
+forwardedAllowIps: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 
 ingress:
   enabled: false

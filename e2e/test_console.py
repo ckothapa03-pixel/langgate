@@ -285,3 +285,19 @@ def test_a_new_organization_signs_up_invites_and_sees_only_its_own_data(browser)
     guest.click("button:text-is('Accept invitation')")
     expect(guest.locator("p.message")).to_contain_text("You joined")
     sign_in(guest, approver_email)
+
+    forgot = browser.new_context().new_page()
+    forgot.goto(URL)
+    forgot.click("a:text-is('Forgot password?')")
+    forgot.get_by_label("Work email").fill(approver_email)
+    assert accessibility_problems(forgot) == []
+    forgot.click("button:text-is('Send the link')")
+    expect(forgot.locator("p.message")).to_contain_text("we sent it a link")
+    forgot.goto(emailed_link("reset"))
+    password = "another-long-password"
+    forgot.get_by_label("New password", exact=True).fill(password)
+    forgot.get_by_label("Confirm password", exact=True).fill(password)
+    assert accessibility_problems(forgot) == []
+    forgot.click("button:text-is('Save password')")
+    expect(forgot.locator("p.message")).to_contain_text("password was changed")
+    sign_in(forgot, approver_email)

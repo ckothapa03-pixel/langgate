@@ -90,6 +90,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       # true: anyone can create a new organization. Off by default, then people join by invitation.
       ALLOW_SIGNUP: ${ALLOW_SIGNUP:-false}
+      # Only these may tell the API a visitor's real address: the web server on the private network.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       # The address people open. Confirmation and invitation links start with it.
       APP_URL: ${APP_URL:-http://localhost:4200}
       # "Continue with Google / GitHub". Each button shows once its two values are set.

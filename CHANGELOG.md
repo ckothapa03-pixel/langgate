@@ -1,6 +1,9 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- Forgot password: a one-time link, valid for 1 hour, that ends all sign-ins
+- An approved action runs only from the workflow state the reviewer saw
+- Forwarded visitor addresses are trusted only from private networks
 - PostgreSQL Row-Level Security keeps organizations apart inside the database (migration 0022)
 - Fixed: a request key used by one organization could collide with another's
 - New sign-in, sign-up, organization setup and invitation pages, and a navy and cyan theme

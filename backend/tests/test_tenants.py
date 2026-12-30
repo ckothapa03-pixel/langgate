@@ -16,7 +16,7 @@ def mail(monkeypatch):
     """Collect the links instead of sending them."""
     sent = []
 
-    async def send_link(email, subject, path, token):
+    async def send_link(email, subject, path, token, lasts="24 hours"):
         sent.append((email, path, token))
 
     monkeypatch.setenv("ALLOW_SIGNUP", "true")
@@ -218,3 +218,21 @@ def test_every_listener_of_an_organization_gets_the_news_and_no_other_does():
     assert events.for_organization(event, "default") == wanted
     assert events.for_organization(event, "default") == wanted  # the second screen too
     assert events.for_organization(event, "someone-else") is None
+
+
+def test_a_forgotten_password_is_reset_once_and_ends_old_sign_ins(client, mail):  # noqa: F811
+    old = sign_up(client, mail, "owner@acme.test", "Acme")
+    before = len(mail)
+    unknown = client.post("/api/v1/auth/forgot", json={"email": "nobody@acme.test"})
+    known = client.post("/api/v1/auth/forgot", json={"email": "owner@acme.test"})
+    assert unknown.status_code == known.status_code == 202 and unknown.json() == known.json()
+    assert len(mail) == before + 1 and mail[-1][1] == "reset"
+    body = {"token": mail[-1][2], "password": "a-completely-new-password"}
+    assert client.post("/api/v1/auth/reset", json={**body, "password": "short"}).status_code == 422
+    assert client.post("/api/v1/auth/reset", json=body).status_code == 204
+    assert client.post("/api/v1/auth/reset", json=body).status_code == 400
+    assert client.get("/api/v1/organization", headers=old).status_code == 401
+    login = {"username": "owner@acme.test", "password": PASSWORD}
+    assert client.post("/api/v1/auth/login", json=login).status_code == 401
+    login["password"] = body["password"]
+    assert client.post("/api/v1/auth/login", json=login).status_code == 200

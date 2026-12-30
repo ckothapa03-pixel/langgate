@@ -29,6 +29,7 @@ const PROVIDER_ERRORS: Record<string, string> = {
         @if (error()) {
           <p class="error" role="alert">{{ error() }}</p>
         }
+        <a class="forgot" routerLink="/forgot">Forgot password?</a>
         <button type="submit" class="cta">Sign in</button>
       </form>
       <app-providers />

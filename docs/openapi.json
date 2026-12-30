@@ -309,6 +309,80 @@
     }
    }
   },
+  "/api/v1/auth/forgot": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Forgot Password",
+    "operationId": "forgot_password_api_v1_auth_forgot_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Forgot"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth/reset": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Reset Password",
+    "description": "Sets a new password and ends every sign-in. Two-step login stays on.",
+    "operationId": "reset_password_api_v1_auth_reset_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Reset"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/invitations": {
    "post": {
     "tags": [
@@ -2850,6 +2924,20 @@
     ],
     "title": "Floor"
    },
+   "Forgot": {
+    "properties": {
+     "email": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Email"
+     }
+    },
+    "type": "object",
+    "required": [
+     "email"
+    ],
+    "title": "Forgot"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -3097,6 +3185,26 @@
      "succeeded"
     ],
     "title": "Report"
+   },
+   "Reset": {
+    "properties": {
+     "token": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Token"
+     },
+     "password": {
+      "type": "string",
+      "maxLength": 128,
+      "title": "Password"
+     }
+    },
+    "type": "object",
+    "required": [
+     "token",
+     "password"
+    ],
+    "title": "Reset"
    },
    "Resolution": {
     "properties": {
