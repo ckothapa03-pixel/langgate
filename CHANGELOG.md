@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- PostgreSQL Row-Level Security keeps organizations apart inside the database (migration 0022)
+- Fixed: a request key used by one organization could collide with another's
 - New sign-in, sign-up, organization setup and invitation pages, and a navy and cyan theme
 - Sign in or register with Google or GitHub, once their keys are set
 - Fixed: without Redis, live updates reached only one of an organization's open screens

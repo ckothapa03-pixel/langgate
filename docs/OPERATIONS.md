@@ -25,6 +25,17 @@
 - Put these values in `deploy/.env`. Never commit that file.
 - Back up before upgrading: migrations 0020 and 0021 add organizations and their details.
 
+## Row-Level Security
+On PostgreSQL the database only shows a transaction the rows of the organization it names. If the
+application connects as a superuser (the Compose default), it creates the role `langgate_app` and
+steps down to it for every transaction. A superuser is needed, or a user with CREATEROLE if it can
+bypass Row-Level Security.
+
+- Looking at data by hand with a user that is not a superuser shows nothing until you run
+  `SET app.org = '*';`.
+- Backups made as such a user need `PGOPTIONS="-c app.org=*" pg_dump --enable-row-security`.
+- Dumps and restores use `--no-privileges`; the grants are made again when the API starts.
+
 ## Watch
 | Sign | Meaning | Do |
 | --- | --- | --- |

@@ -4,6 +4,7 @@ import uuid
 
 import httpx
 import pytest
+from conftest import sqlite_only
 from fastapi.testclient import TestClient
 
 from app.auth import make_token
@@ -98,6 +99,7 @@ def test_twenty_concurrent_decisions_run_tool_once(tmp_path):
     asyncio.run(run())
 
 
+@sqlite_only
 def test_tampering_is_detected(client, tmp_path):
     decide(client, start(client), "APPROVE")
     with sqlite3.connect(tmp_path / "langgate.db") as db:

@@ -1,7 +1,7 @@
 import os
 
 from alembic import context
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 from app.db import Base
 
@@ -15,6 +15,9 @@ def run(connection):
     context.configure(connection=connection, target_metadata=Base.metadata,
                       include_object=only_our_tables, render_as_batch=True)
     with context.begin_transaction():
+        if connection.dialect.name == "postgresql":
+            # A migration that moves data must see every organization's rows (see 0022).
+            connection.execute(text("SELECT set_config('app.org', '*', true)"))
         context.run_migrations()
 
 

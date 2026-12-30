@@ -86,7 +86,8 @@ users, reports and audit entries. Existing data belongs to the first organizatio
 
 Limits today: the built-in refund, replacement, visit and AI requests, and the alerts, work for the
 first organization only. Other organizations send requests through their own agents. Keep sign-up
-closed on a public server: separation is enforced by the application, not yet by the database.
+closed on a public server until the separation has been independently reviewed. It is enforced by
+the application and, on PostgreSQL, by Row-Level Security as well.
 See `docs/ROADMAP.md`.
 
 ## Orders

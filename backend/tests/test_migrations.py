@@ -2,6 +2,8 @@ import sqlite3
 
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from conftest import sqlite_only
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
@@ -20,6 +22,7 @@ def test_migrations_match_the_models():
         }), Base.metadata) == []
 
 
+@sqlite_only
 def test_old_database_is_upgraded_without_losing_data(tmp_path):
     with TestClient(create_app(str(tmp_path))) as c:
         rid = start(c)
@@ -47,6 +50,10 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     db.execute("DROP TABLE system_flags")
     db.execute("DROP TABLE organizations")
     db.execute("DROP TABLE invites")
+    db.commit()
+    with create_engine(f"sqlite:///{tmp_path / 'langgate.db'}").begin() as conn:
+        with Operations(MigrationContext.configure(conn)).batch_alter_table("hitl_requests") as batch:
+            batch.drop_constraint("uq_hitl_requests_org_id_idempotency_key", type_="unique")
     for table in ("hitl_requests", "claims", "audit_logs"):
         db.execute(f"DROP INDEX ix_{table}_org_id")
         db.execute(f"ALTER TABLE {table} DROP COLUMN org_id")

@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, settings, sla, sso, telemetry, timetravel
+from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, rls, settings, sla, sso, telemetry, timetravel
 from . import accounts, social, llm, migrate, secretbox, tenant, users
 from . import agents, execution, orders, reports, stop
 from .redact import redact
@@ -156,6 +156,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         engine = create_async_engine(url or f"sqlite+aiosqlite:///{data_dir}/langgate.db")
         async with engine.begin() as conn:
             await conn.run_sync(migrate.upgrade)
+            step_down = engine.dialect.name == "postgresql" and await conn.run_sync(rls.prepare)
+        if engine.dialect.name == "postgresql":
+            rls.install(engine, step_down)  # the database checks the organization as well
         async with open_checkpointer(url, data_dir) as saver:
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
             with tenant.use(tenant.DEFAULT):
@@ -449,7 +452,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                     .values(status="RESUMING", version=HITLRequest.version + 1,
                             execution_status="NOT_RUN" if body.action == "REJECT" else "RUNNING",
                             idempotency_key=idempotency_key, policy_version=rules_version))
-            except IntegrityError:  # the key is unique across all requests
+            except IntegrityError:  # the key is unique within an organization
                 raise HTTPException(409, "This Idempotency-Key was used for a different request")
             if result.rowcount != 1:
                 raise HTTPException(409, "Already processed, claimed by someone else, or out of date")

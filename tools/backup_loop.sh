@@ -10,7 +10,7 @@ mkdir -p "$DIR"
 
 while true; do
   name="$DIR/langgate-$(date -u +%Y%m%d-%H%M%S).dump"
-  if pg_dump -Fc -f "$name.part"; then
+  if pg_dump -Fc --no-privileges -f "$name.part"; then
     mv "$name.part" "$name"
     echo "Backup written: $name"
     # Old dumps go only after a new one succeeded.

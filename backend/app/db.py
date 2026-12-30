@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Float, ForeignKey, Integer, Index, String, Text
+from sqlalchemy import JSON, Boolean, CheckConstraint, Float, ForeignKey, Integer, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .tenant import DEFAULT, Tenant, org
@@ -19,6 +19,7 @@ class HITLRequest(Tenant, Base):
     __tablename__ = "hitl_requests"
     __table_args__ = (
         Index("ix_hitl_requests_status_created", "status", "created_at"),
+        UniqueConstraint("org_id", "idempotency_key", name="uq_hitl_requests_org_id_idempotency_key"),
         CheckConstraint("status IN ('PENDING','RESUMING','APPROVED','EDITED','REJECTED',"
                         "'EXPIRED','FAILED','UNKNOWN')", name="ck_hitl_requests_status"),
         CheckConstraint("risk_level IN ('LOW','MEDIUM','HIGH','CRITICAL')",
@@ -44,7 +45,7 @@ class HITLRequest(Tenant, Base):
     decided_by: Mapped[str | None] = mapped_column(String(128), default=None)
     decision_reason: Mapped[str | None] = mapped_column(Text, default=None)
     version: Mapped[int] = mapped_column(Integer, default=1)
-    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, default=None)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), default=None)
     policy_version: Mapped[int | None] = mapped_column(Integer, default=None)  # migration 0013
     created_at: Mapped[str] = mapped_column(String(40), default=now_iso)
     decided_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0002
