@@ -1,0 +1,13 @@
+{
+  "name": "LangGate",
+  "short_name": "LangGate",
+  "description": "Human approval for AI agent actions.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12021b",
+  "theme_color": "#12021b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

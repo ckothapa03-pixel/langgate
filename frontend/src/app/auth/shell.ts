@@ -10,7 +10,7 @@ import { Logo } from '../ui/logo';
   imports: [RouterLink, Arches, Icon, Logo],
   template: `
     <header>
-      <a routerLink="/"><app-logo variant="arches" /></a>
+      <a routerLink="/"><app-logo surface="light" /></a>
       <nav>
         <a href="https://github.com/ckothapa03-pixel/langgate#readme" target="_blank" rel="noopener">Documentation</a>
         <a class="pill-link" routerLink="/signin">Sign in</a>
@@ -36,7 +36,7 @@ import { Logo } from '../ui/logo';
       </aside>
       <app-arches />
       <div class="card">
-        <app-logo variant="arches" class="crest" aria-hidden="true" />
+        <app-logo surface="light" class="crest" aria-hidden="true" />
         <ng-content />
       </div>
     </main>

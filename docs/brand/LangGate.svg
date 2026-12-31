@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768" viewBox="-4 -4 24 24" role="img" aria-label="LangGate">
+  <rect x="-4" y="-4" width="24" height="24" rx="0" fill="#fff"/>
+  <path fill="#000" d="M0 0H2V10A1.66667 1.66667 0 0 0 4.22883 12.40565L6 11.27729V16H0ZM4 0H16V16H14V12H10V10H14V2H6V7.32500L4 8.59914Z"/>
+  <path fill="#ED491C" transform="translate(3.33333 11) rotate(-32.5)" d="M0-1H10.27V1H0A1 1 0 0 1 0-1Z"/>
+</svg>

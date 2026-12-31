@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- New official logo everywhere, drawn by one component, with new favicons, app icons, web manifest
+  and a loading screen. Brand files are in `docs/brand`
 - Approval queue keeps the list beside the open request, with separate scrolling, Previous and
   Next, expand/restore, and a link for each request. Browser Back works on phones
 - Settings, Team, Policies and Agents open as menus of choices

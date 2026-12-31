@@ -6,9 +6,25 @@
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#12021b">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    /* Loading screen: shown until the app replaces it. */
+    .boot { display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 100vh; background: #12021b; color: #fff; font: 700 1.25rem system-ui, sans-serif; }
+    .boot img { width: 72px; height: 72px; }
+    body { margin: 0; }
+  </style>
 </head>
 <body>
-  <app-root></app-root>
+  <app-root>
+    <div class="boot" role="status" aria-label="Loading LangGate">
+      <img src="logo-tile.svg" alt="" width="72" height="72">
+      <span>LangGate</span>
+    </div>
+  </app-root>
 </body>
 </html>

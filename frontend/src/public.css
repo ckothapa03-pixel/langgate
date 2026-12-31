@@ -50,14 +50,15 @@ app-landing main > section { padding: 40px max(20px, calc(50vw - 570px)); }
   .flow li::after { display: none; }
   .build > div { padding-left: 20px; }
 }
-@media (max-width: 520px) { .pillars { grid-template-columns: 1fr; } .pillars article { border: 0; padding: 0; } .top app-logo span { display: none; } }
+@media (max-width: 520px) { .pillars { grid-template-columns: 1fr; } .pillars article { border: 0; padding: 0; } }
+@media (max-width: 440px) { .top { gap: 8px; padding-inline: 12px; } .top app-logo { font-size: 1.15rem; gap: 7px; } .top app-logo svg { width: 30px; height: 30px; } .top .ends { gap: 6px; } .top .ends .btn { white-space: nowrap; padding-inline: 10px; } }
 
 /* Sign-in pages: paper and ink */
 app-auth-shell { --ground: #f6edea; --panel: #fbf5f2; --raise: #fbf5f2; --line: #bfaab9; --text: #2e1137; --muted: #665068; --act: #f25c05; --link: #a93f00; --stop: #a3261c; --go: #256b38; --gate-edge: #8b7392;
   --stone: #e7dadb; --ink-fill: #3a1b45; color-scheme: light; position: relative; display: flex; flex-direction: column; min-height: 100vh; overflow: hidden; background: var(--ground); color: var(--text); }
 app-auth-shell header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px max(16px, 4.5vw); position: relative; z-index: 2; }
 app-auth-shell header app-logo { font-family: var(--serif); font-size: 2rem; }
-app-auth-shell header app-logo svg { width: 62px; height: 42px; }
+app-auth-shell header app-logo svg { width: 38px; height: 38px; }
 app-auth-shell header nav { display: flex; align-items: center; gap: 30px; }
 app-auth-shell header a { color: var(--text); text-decoration: none; }
 .pill-link { border: 1.5px solid var(--text); border-radius: 99px; padding: 6px 22px; }
@@ -87,9 +88,9 @@ app-arches .way { stroke-width: 6; } app-arches .way-glow { stroke-width: 14; }
 .branch ellipse { fill: #3a1b45; }
 .card { position: relative; z-index: 1; align-self: stretch; display: flex; flex-direction: column; justify-content: center; margin-top: 8px; padding: 30px 42px 22px; background: var(--panel); border: 1.5px solid var(--line); border-bottom: 0; border-radius: 50% 50% 0 0 / 96px 96px 0 0;
   box-shadow: 10px 0 0 var(--stone), inset 0 0 0 7px var(--panel), inset 0 0 0 8px var(--line); animation: rise .4s var(--ease); }
-.card .crest { align-self: center; margin-bottom: 8px; }
+.card .crest { align-self: center; margin-bottom: 14px; }
 .card .crest span { display: none; }
-.card .crest svg { width: 92px; height: 60px; }
+.card .crest svg { width: 56px; height: 56px; }
 .card h1 { text-align: center; font-size: 1.85rem; }
 .card .lead { text-align: center; color: var(--muted); margin: 0 auto 18px; font-size: 1rem; }
 .card form { display: flex; flex-direction: column; }

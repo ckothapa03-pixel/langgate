@@ -52,11 +52,10 @@ code, pre { font-family: var(--mono); font-size: .88rem; }
 
 /* App frame */
 .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
-app-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.45rem; letter-spacing: -.02em; color: var(--text); }
-app-logo svg { width: 46px; height: 32px; }
-app-logo .edge { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; }
-app-logo .way { fill: none; stroke: var(--act); stroke-width: 3; stroke-linecap: round; }
-app-logo .frame { fill: currentColor; }
+app-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.45rem; line-height: 1; letter-spacing: -.02em; color: var(--text); white-space: nowrap; }
+app-logo svg { width: 38px; height: 38px; flex: none; }
+/* The transparent mark has no padding of its own, so it is drawn a little smaller to match the tile. */
+app-logo[data-surface='light'] svg { width: 30px; height: 30px; }
 .rail { display: flex; flex-direction: column; gap: 18px; padding: 22px 16px; border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .org { display: flex; align-items: center; gap: 12px; padding: 9px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .org b, .avatar { display: grid; place-items: center; flex: none; width: 36px; height: 36px; background: var(--raise); border-radius: 6px; font-size: .9rem; }
@@ -231,6 +230,7 @@ foreignObject app-icon { width: 100%; height: 100%; color: var(--text); }
 .shell input[type=text], .shell input[type=password], .shell input[type=number], .shell input[type=search], .shell input[type=date], .shell input[type=email], .shell select { padding-block: 6px; min-height: 36px; }
 .shell .find input[type=search] { min-height: 34px; }
 .rail app-logo { font-size: 1.25rem; }
+.rail app-logo svg { width: 34px; height: 34px; }
 .work { padding: 0 28px 32px; }
 .topbar { padding: 10px 0; margin-bottom: 14px; }
 .shell .figures dd { font-size: 1.6rem; }

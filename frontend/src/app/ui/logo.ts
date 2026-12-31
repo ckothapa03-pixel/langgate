@@ -1,21 +1,22 @@
-// The LangGate mark: gates with the execution path running through them.
+// The official LangGate logo. Every screen draws it through this component.
+// The geometry and colours are copied from docs/brand/*.svg: do not redraw or restyle the mark.
 import { Component, input } from '@angular/core';
 
 @Component({
   selector: 'app-logo',
+  host: { '[attr.data-surface]': 'surface()' },
   template: `
-    <svg viewBox="0 0 64 44" aria-hidden="true">
-      @if (variant() === 'arches') {
-        <path class="frame" d="M8 40V18a8 8 0 0 1 16 0v22h-4.500V19a3.500 3.500 0 0 0-7 0v21ZM24 40V12a8.500 8.500 0 0 1 17 0v28h-4.500V13a4 4 0 0 0-8 0v27ZM41 40V18a8 8 0 0 1 16 0v22h-4.500V19a3.500 3.500 0 0 0-7 0v21Z" />
-        <path class="way" d="M1 41C14 40 20 30 34 28s22 1 29-3" />
-      } @else {
-        <path class="edge" d="M10 38V12l12-5v31M16 36V15l6-2M38 36V8l13-5v35M44 34V11l7-3" />
-        <path class="way" d="M2 31c10 2 16-4 26-6s20-1 34-7" />
+    <svg [attr.viewBox]="surface() === 'dark' ? '-4 -4 24 24' : '0 0 16 16'" aria-hidden="true" focusable="false">
+      @if (surface() === 'dark') {
+        <svg:rect x="-4" y="-4" width="24" height="24" rx="3.5" fill="#fff" />
       }
+      <path fill="#000" d="M0 0H2V10A1.66667 1.66667 0 0 0 4.22883 12.40565L6 11.27729V16H0ZM4 0H16V16H14V12H10V10H14V2H6V7.32500L4 8.59914Z" />
+      <path fill="#ED491C" transform="translate(3.33333 11) rotate(-32.5)" d="M0-1H10.27V1H0A1 1 0 0 1 0-1Z" />
     </svg>
     <span>LangGate</span>
   `,
 })
 export class Logo {
-  readonly variant = input<'frames' | 'arches'>('frames');
+  /** The background behind the logo: dark gets the white tile, light gets the transparent mark. */
+  readonly surface = input<'dark' | 'light'>('dark');
 }

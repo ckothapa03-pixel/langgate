@@ -1,3 +1,5 @@
+<img src="docs/brand/LangGate-app.svg" alt="" width="96" height="96">
+
 # LangGate
 
 ![CI](https://github.com/ckothapa03-pixel/langgate/actions/workflows/ci.yml/badge.svg)
