@@ -43,6 +43,7 @@ def summarise(rows: list, waiting: list) -> dict:
         "by_status": dict(by_status),
         # Approved is not the same as done: this counts actions that really ran.
         "executed": sum(1 for r in rows if r.execution_status == "DONE"),
+        "failed": sum(1 for r in rows if r.execution_status == "FAILED"),
         "median_decision_minutes":
             round(statistics.median(map(minutes, decided)), 1) if decided else None,
         "rejected_percent": round(100 * by_status["REJECTED"] / answered, 1) if answered else None,
@@ -57,10 +58,11 @@ def summarise(rows: list, waiting: list) -> dict:
 @router.get("")
 async def report(request: Request, days: int = Query(30, ge=1, le=366),
                  user: str = Depends(require("APPROVER", "ADMIN", "AUDITOR"))):
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    # Whole days (UTC), so the numbers match the list's created_from filter.
+    since = (datetime.now(timezone.utc).date() - timedelta(days=days - 1)).isoformat()
     async with request.app.state.sessions() as db:
         rows = (await db.scalars(
             select(HITLRequest).where(HITLRequest.created_at >= since))).all()
         waiting = (await db.scalars(
             select(HITLRequest).where(HITLRequest.status == "PENDING"))).all()
-    return {"days": days, **summarise(rows, waiting)}
+    return {"days": days, "since": since, **summarise(rows, waiting)}

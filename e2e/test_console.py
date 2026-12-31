@@ -42,6 +42,16 @@ def go(page, name):
     page.click(f".rail nav button:has(span:text-is('{name}'))")
 
 
+def choose(page, screen, option):
+    """Open a menu screen from the side bar, then one of its choices."""
+    go(page, screen)
+    page.click(f".menu button:has(b:text-is('{option}'))")
+
+
+def decided_tab(page):
+    page.click(".qlist button:has-text('Recently decided')")
+
+
 def create_refund(page, order):
     go(page, "Approvals")
     page.click("button:text-is('New request')")
@@ -107,19 +117,26 @@ def test_no_serious_accessibility_problems(browser):
     go(page, "Approvals")
     page.click("button:text-is('New request')")
     assert accessibility_problems(page) == [], "new request"
-    for screen in ("Overview", "Audit log", "Team", "Policies", "Agents"):
+    for screen in ("Overview", "Audit log", "Team", "Policies", "Agents", "Settings"):
         go(page, screen)
         page.wait_for_timeout(500)
         assert accessibility_problems(page) == [], screen
+    for screen, option in (("Team", "Members"), ("Team", "Invitations"), ("Policies", "Financial limits"),
+                           ("Policies", "Version history"), ("Agents", "Emergency controls"),
+                           ("Settings", "Active sessions")):
+        choose(page, screen, option)
+        page.wait_for_timeout(500)
+        assert accessibility_problems(page) == [], option
 
 
 def test_an_admin_creates_and_disables_an_agent_key(browser):
     page = signed_in(browser, "admin")
-    go(page, "Agents")
+    choose(page, "Agents", "Register agent")
     name = f"bot-{int(time.time())}"
     page.fill("input[name=agent]", name)
     page.click("button:text-is('Create key')")
     expect(page.locator("code.key")).to_contain_text("lg_")
+    choose(page, "Agents", "All agents")
     row = page.locator("tr", has_text=name)
     row.locator("button:text-is('Disable')").click()
     page.click("dialog.ask button.primary")
@@ -151,7 +168,7 @@ def test_two_step_login_and_reports(browser):
     expect(page.get_by_text("Typical time to decide")).to_be_visible()
     assert accessibility_problems(page) == [], "reports"
 
-    go(page, "Settings")
+    choose(page, "Settings", "Two-step verification")
     two_step = page.locator("section", has_text="Two-step login")
     two_step.locator("input[type=password]").fill(PASSWORD)
     two_step.locator("button:text-is('Set up')").click()
@@ -172,7 +189,7 @@ def test_two_step_login_and_reports(browser):
     expect(fresh.locator(".who")).to_be_visible()
 
     # Turned off again, so the other tests and a second run can sign in.
-    go(fresh, "Settings")
+    choose(fresh, "Settings", "Two-step verification")
     again = fresh.locator("section", has_text="Two-step login")
     again.locator("input[type=password]").fill(PASSWORD)
     again.locator("input[autocomplete=one-time-code]").fill(app_code(secret, 1))
@@ -183,7 +200,7 @@ def test_two_step_login_and_reports(browser):
 def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
     admin = signed_in(browser, "admin")
     create_refund(admin, "E2E-1004")
-    go(admin, "Agents")
+    choose(admin, "Agents", "Emergency controls")
     admin.fill("input[name=reason]", "Testing the stop")
     admin.click("button:text-is('Stop all actions')")
     admin.click("dialog.ask button.primary")
@@ -195,7 +212,7 @@ def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
         admin.click("app-review button.approve")
         expect(admin.locator("app-review p.error")).to_contain_text("Emergency stop is on")
     finally:
-        go(admin, "Agents")
+        choose(admin, "Agents", "Emergency controls")
         admin.fill("input[name=reason]", "Test finished")
         admin.click("button:text-is('Turn off the stop')")
         expect(admin.locator("p.halt")).to_have_count(0)
@@ -204,6 +221,7 @@ def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
     admin.locator("button.item", has_text="E2E-1004").first.click()
     admin.click("app-review button.approve")
     expect(admin.locator("p.message")).to_contain_text("Done:")
+    decided_tab(admin)
     admin.locator("button.item.done", has_text="E2E-1004").first.click()
     expect(admin.locator("dd.execution")).to_contain_text("Done")
     expect(admin.locator("app-review .pill.APPROVED")).to_be_visible()
@@ -216,15 +234,22 @@ def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
 
 def test_an_admin_can_limit_an_agent_key(browser):
     admin = signed_in(browser, "admin")
-    go(admin, "Agents")
+    choose(admin, "Agents", "Register agent")
     name = f"e2e-{int(time.time())}"
     admin.fill("input[name=agent]", name)
     admin.click("button:text-is('Create key')")
+    expect(admin.locator("code.key")).to_be_visible()
+    choose(admin, "Agents", "Tools & permissions")
     row = admin.locator("tr", has_text=name)
     row.get_by_label(f"Allowed tools for {name}").fill("issue_credit, send_coupon")
+    row.locator("button:text-is('Save tools')").click()
+    expect(admin.locator("p.message")).to_contain_text("Tools saved")
+    choose(admin, "Agents", "API keys")
     row.get_by_label(f"Days the key stays valid for {name}").fill("30")
-    row.locator("button:text-is('Save limits')").click()
-    expect(row).to_contain_text("Key expires")
+    row.locator("button:text-is('Save expiry')").click()
+    expect(row).to_contain_text("Expires")
+    choose(admin, "Agents", "Tools & permissions")
+    # Saving the expiry kept the tools.
     expect(row.get_by_label(f"Allowed tools for {name}")).to_have_value("issue_credit, send_coupon")
     assert accessibility_problems(admin) == [], "agent limits"
 
@@ -279,7 +304,7 @@ def test_a_new_organization_signs_up_invites_and_sees_only_its_own_data(browser)
     expect(owner.locator("button.item")).to_have_count(0)
     expect(owner.locator("button:text-is('New request')")).to_have_count(0)
 
-    go(owner, "Team")
+    choose(owner, "Team", "Invite by email")
     owner.get_by_label("Email address to invite").fill(approver_email)
     owner.get_by_label("Invited person's role").select_option("APPROVER")
     owner.click("button:text-is('Send invitation')")

@@ -1,16 +1,18 @@
 """User management for admins, and changing your own password. Changes are written to the audit log."""
 import asyncio
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from . import tenant
 from . import audit, mfa, secretbox, settings
-from .auth import clear_attempts, count_attempt, password_fields, password_matches, require, session, user_of
-from .db import Account
+from .auth import (MAX_SESSION_SECONDS, REFRESH_SECONDS, begin, clear_attempts, count_attempt,
+                   password_fields, password_matches, require, user_of)
+from .db import Account, RevokedSession, SessionToken
 
 router = APIRouter(prefix="/api/v1/users", tags=["Users"])
 Role = Literal["OPERATOR", "APPROVER", "FINANCE_APPROVER", "ADMIN", "AUDITOR"]
@@ -43,7 +45,8 @@ def check_strength(password: str | None):
 
 
 def public(row: Account) -> dict:
-    return {"username": row.username, "role": row.role, "active": row.active,
+    return {"username": row.username, "full_name": row.full_name, "role": row.role,
+            "active": row.active,
             "mfa": bool(row.totp_on),
             "sso_linked": bool(row.sso_subject)}
 
@@ -74,6 +77,59 @@ async def create_user(body: NewUser, request: Request, admin: str = Depends(requ
             raise HTTPException(409, "That username is already taken")
     await record(request, "USER_CREATED", admin, row.username, public(row))
     return public(row)
+
+
+class Profile(BaseModel):
+    full_name: str = Field(min_length=1, max_length=120)
+
+
+@router.get("/me")
+async def my_profile(request: Request, user: str = Depends(require(*ROLES, before_mfa=True))):
+    async with request.app.state.sessions() as db:
+        return public(await db.get(Account, user))
+
+
+@router.patch("/me")
+async def update_profile(body: Profile, request: Request,
+                         user: str = Depends(require(*ROLES, before_mfa=True))):
+    name = body.full_name.strip()
+    if not name:
+        raise HTTPException(422, "Enter your name")
+    async with request.app.state.sessions() as db:
+        row = await db.get(Account, user)
+        row.full_name = name
+        await db.commit()
+    await record(request, "PROFILE_UPDATED", user, user, {"full_name": name})
+    return public(row)
+
+
+async def live_sessions(request: Request, user: str) -> list[SessionToken]:
+    now = time.time()
+    async with request.app.state.sessions() as db:
+        account = await db.get(Account, user)
+        ended = select(RevokedSession.sid)
+        return list(await db.scalars(select(SessionToken).where(
+            SessionToken.username == user, SessionToken.version == account.session_version,
+            SessionToken.expires_at > now, SessionToken.rotated_at > now - REFRESH_SECONDS,
+            SessionToken.sid.not_in(ended)).order_by(SessionToken.rotated_at.desc())))
+
+
+@router.get("/me/sessions")
+async def my_sessions(request: Request, user: str = Depends(require(*ROLES))):
+    return [{"id": s.sid, "device": s.device, "ip": s.ip, "created_at": s.created_at,
+             "last_seen": s.rotated_at, "current": s.sid == request.state.sid}
+            for s in await live_sessions(request, user)]
+
+
+@router.delete("/me/sessions/{sid}", status_code=204)
+async def end_session(sid: str, request: Request, user: str = Depends(require(*ROLES))):
+    if sid not in {s.sid for s in await live_sessions(request, user)}:  # only your own
+        raise HTTPException(404, "Session not found")
+    async with request.app.state.sessions() as db:
+        await db.execute(delete(RevokedSession).where(RevokedSession.expires_at < time.time()))
+        await db.merge(RevokedSession(sid=sid, expires_at=time.time() + MAX_SESSION_SECONDS))
+        await db.commit()
+    await record(request, "SESSION_ENDED", user, user, {"username": user})
 
 
 @router.patch("/{username}")
@@ -124,7 +180,7 @@ async def change_own_password(body: PasswordChange, request: Request, response: 
         row.session_version += 1
         await db.commit()
     await record(request, "PASSWORD_CHANGED", user, user, {"username": user})
-    return session(response, user_of(row), row.session_version)
+    return await begin(request, response, user_of(row), row.session_version)
 
 
 class Proof(BaseModel):
@@ -185,7 +241,8 @@ async def mfa_enable(body: Code, request: Request, response: Response,
         await db.commit()
     clear_attempts((user, "mfa-code"))
     await record(request, "MFA_ENABLED", user, user, {"username": user})
-    return {**session(response, user_of(row), row.session_version), "recovery_codes": codes}
+    return {**await begin(request, response, user_of(row), row.session_version),
+            "recovery_codes": codes}
 
 
 @router.post("/me/mfa/disable")
@@ -205,4 +262,4 @@ async def mfa_disable(body: Removal, request: Request, response: Response,
         row.session_version += 1
         await db.commit()
     await record(request, "MFA_DISABLED", user, user, {"username": user})
-    return session(response, user_of(row), row.session_version)
+    return await begin(request, response, user_of(row), row.session_version)

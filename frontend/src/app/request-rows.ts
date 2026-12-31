@@ -18,7 +18,34 @@ export function ago(iso: string, now: number): string {
   selector: 'app-rows',
   imports: [Icon],
   template: `
-    @if (rows().length) {
+    @if (rows().length && compact()) {
+      <div class="rows compact">
+        @for (r of rows(); track r.id) {
+          <button [class]="'item row ' + (done() ? 'done' : r.risk_level)" [class.on]="r.id === selected()" [attr.aria-current]="r.id === selected() ? 'true' : null" (click)="open.emit(r)">
+            <app-icon [name]="icon(r.tool_name)" />
+            <span class="what"><b>{{ r.summary }}</b><small>{{ by(r) }}</small></span>
+            <span class="state">
+              @if (done()) {
+                <span class="status" [class]="'status ' + r.status">{{ r.status.toLowerCase() }}</span>
+              } @else {
+                <span class="risk" [class]="'risk ' + r.risk_level">{{ r.risk_level.toLowerCase() }}</span>
+                @if (note()) {
+                  <small>{{ note() }}</small>
+                } @else {
+                  <small>{{ age(r.created_at, now()) }}</small>
+                  @if (r.escalated_at) {
+                    <small class="late">escalated</small>
+                  }
+                  @if (claimer()(r); as who) {
+                    <small>claimed by {{ who }}</small>
+                  }
+                }
+              }
+            </span>
+          </button>
+        }
+      </div>
+    } @else if (rows().length) {
       <div class="rows">
         <div class="row head" aria-hidden="true">
           <span></span><span>Action</span><span>Asked by</span><span>Risk</span><span>{{ done() ? 'Outcome' : 'Waiting' }}</span><span></span>
@@ -63,6 +90,8 @@ export class RequestRows {
   readonly rows = input.required<HitlRequest[]>();
   readonly now = input(Date.now());
   readonly done = input(false);
+  readonly compact = input(false);
+  readonly selected = input('');
   readonly note = input('');
   readonly empty = input('');
   readonly left = input<(r: HitlRequest) => string>(() => '');

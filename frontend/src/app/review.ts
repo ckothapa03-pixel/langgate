@@ -104,13 +104,16 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
       </section>
 
       <section class="why-panel" aria-labelledby="why-h">
-        <h2 id="why-h"><app-icon name="shield" />Why review is required</h2>
+        <h2 id="why-h"><app-icon name="shield" />Reason for review</h2>
         <p>
           {{ request().risk_level.toLowerCase() }} risk actions wait for a person.
           @if (request().assigned_role; as role) {
             This one is assigned to the {{ role.replace('_', ' ').toLowerCase() }} role.
           }
         </p>
+        @if (auth.canAudit()) {
+          <p><a [href]="'#/audit/' + request().thread_id">View audit trail</a></p>
+        }
         @if (share(); as s) {
           <div class="gauge" role="img" [attr.aria-label]="s.text">
             <span><i [style.width.%]="s.percent"></i></span>

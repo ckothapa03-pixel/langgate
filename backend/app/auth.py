@@ -163,7 +163,7 @@ def require(*roles: str, before_mfa: bool = False):
                    creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> str:
         if not creds:
             raise HTTPException(401, "Not signed in")
-        user, _ = await read_token(request, creds.credentials, "access")
+        user, request.state.sid = await read_token(request, creds.credentials, "access")
         # A finance approver can do everything an approver can.
         finance = user.role == "FINANCE_APPROVER" and "APPROVER" in roles
         if user.role not in roles and not finance:
@@ -192,6 +192,20 @@ def session(response: Response, user: User, ver: int, sid: str | None = None,
         secure=os.getenv("COOKIE_SECURE") == "true")
     return {"access_token": make_token(user.username, "access", ACCESS_SECONDS, sid, ver),
             "user": user.model_dump()}
+
+
+async def begin(request: Request, response: Response, user: User, ver: int) -> dict:
+    """A new sign-in, remembered so its owner can see it and end it."""
+    sid, jti, now = secrets.token_hex(16), secrets.token_hex(16), time.time()
+    async with request.app.state.sessions() as db:
+        await db.execute(delete(SessionToken).where(SessionToken.expires_at < now))
+        db.add(SessionToken(
+            sid=sid, current=jti, previous=jti, rotated_at=now, created_at=now,
+            expires_at=now + MAX_SESSION_SECONDS, username=user.username, version=ver,
+            device=request.headers.get("user-agent", "")[:256],
+            ip=(request.client.host if request.client else "")[:45]))
+        await db.commit()
+    return session(response, user, ver, sid, jti=jti)
 
 
 @router.post("/login")
@@ -223,7 +237,7 @@ async def login(body: Login, request: Request, response: Response):
         _attempts.pop(account_key, None)
     await ratelimit.forget(shared_key)
     await ratelimit.forget(shared_account_key)
-    return session(response, user_of(row), row.session_version)
+    return await begin(request, response, user_of(row), row.session_version)
 
 
 async def rotate(sessions, username: str, sid: str, used: str) -> str:

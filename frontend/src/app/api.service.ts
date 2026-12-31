@@ -70,6 +70,8 @@ export interface EmergencyStop {
 export interface Report {
   created: number;
   executed: number;
+  failed: number;
+  since: string;
   waiting_now: number;
   escalated_now: number;
   due_soon_now: number;
@@ -97,8 +99,34 @@ export interface Agent {
   expires_at: number | null; // seconds since 1970
   tools: string[];
   active: boolean;
+  stopped: boolean;
   created_by: string;
   created_at: string;
+}
+
+export interface Session {
+  id: string;
+  device: string | null;
+  ip: string | null;
+  created_at: number | null;
+  last_seen: number;
+  current: boolean;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  status: 'pending' | 'expired' | 'revoked';
+  resent: boolean;
+  invited_by: string | null;
+  expires_at: number;
+}
+
+export interface Simulation {
+  outcome: 'ALLOWED' | 'BLOCKED';
+  approver: string | null;
+  matched: PolicyRule[];
 }
 
 export interface AuditEvent {
@@ -109,6 +137,7 @@ export interface AuditEvent {
   ip_address: string | null;
   actor_role: string | null;
   thread_id: string;
+  request_id: string;
   record_hash: string;
   created_at: string;
 }
@@ -142,6 +171,7 @@ export interface Decision {
 
 export interface UserAccount {
   username: string;
+  full_name: string | null;
   role: string;
   active: boolean;
   mfa: boolean;
@@ -152,6 +182,7 @@ export interface PolicyRule {
   field: string;
   rule: 'max' | 'max_increase_percent' | 'finance_above' | 'admin_above';
   value: number;
+  enabled?: boolean;
 }
 
 export interface Policy {
@@ -208,8 +239,64 @@ export class ApiService {
     return this.http.post(`/api/v1/agents/${encodeURIComponent(name)}/min-risk`, { min_risk });
   }
 
-  setAgentLimits(name: string, tools: string[], expires_in_days: number | null) {
-    return this.http.put(`/api/v1/agents/${encodeURIComponent(name)}/limits`, { tools, expires_in_days });
+  setAgentLimits(name: string, limits: { tools?: string[]; expires_in_days?: number | null }) {
+    return this.http.put(`/api/v1/agents/${encodeURIComponent(name)}/limits`, limits);
+  }
+
+  enableAgent(name: string) {
+    return this.http.post(`/api/v1/agents/${encodeURIComponent(name)}/enable`, {});
+  }
+
+  stopAgents(names: string[], stop: boolean, reason: string) {
+    return this.http.post('/api/v1/agents-emergency', { names, stop, reason });
+  }
+
+  request(id: string) {
+    return this.http.get<HitlRequest>(`/api/v1/requests/${encodeURIComponent(id)}`);
+  }
+
+  profile() {
+    return this.http.get<UserAccount>('/api/v1/users/me');
+  }
+
+  saveProfile(full_name: string) {
+    return this.http.patch<UserAccount>('/api/v1/users/me', { full_name });
+  }
+
+  sessions() {
+    return this.http.get<Session[]>('/api/v1/users/me/sessions');
+  }
+
+  endSession(id: string) {
+    return this.http.delete(`/api/v1/users/me/sessions/${id}`);
+  }
+
+  saveOrganization(name: string, workspace: string) {
+    return this.http.patch('/api/v1/organization', { name, workspace });
+  }
+
+  invitations() {
+    return this.http.get<Invitation[]>('/api/v1/invitations');
+  }
+
+  resendInvitation(id: string) {
+    return this.http.post<{ message: string }>(`/api/v1/invitations/${id}/resend`, {});
+  }
+
+  revokeInvitation(id: string) {
+    return this.http.post(`/api/v1/invitations/${id}/revoke`, {});
+  }
+
+  resetLink(username: string) {
+    return this.http.post<{ sent: boolean; link: string | null }>(`/api/v1/users/${encodeURIComponent(username)}/reset-link`, {});
+  }
+
+  restorePolicy(tool: string, version: number) {
+    return this.http.post(`/api/v1/policies/${encodeURIComponent(tool)}/restore`, { version });
+  }
+
+  simulate(tool: string, body: { value: number; proposed?: number; rules?: PolicyRule[] }) {
+    return this.http.post<Simulation>(`/api/v1/policies/${encodeURIComponent(tool)}/simulate`, body);
   }
 
   disableAgent(name: string) {
@@ -274,16 +361,16 @@ export class ApiService {
     return this.http.get<{ nodes: GraphNode[] }>(`/api/v1/requests/${id}/graph`);
   }
 
-  auditLogs(params: Record<string, string> = {}) {
-    return this.http.get<AuditEvent[]>('/api/v1/audit-logs', { params });
+  auditLogs(params: Record<string, string | number> = {}) {
+    return this.http.get<AuditEvent[]>('/api/v1/audit-logs', { params, observe: 'response' });
   }
 
   verifyAudit() {
     return this.http.get<Verification>('/api/v1/audit-logs/verify');
   }
 
-  auditCsv() {
-    return this.http.get('/api/v1/audit-logs?format=csv', { responseType: 'blob' });
+  auditCsv(filters: Record<string, string> = {}) {
+    return this.http.get('/api/v1/audit-logs', { params: { ...filters, format: 'csv' }, responseType: 'blob' });
   }
 
   history(threadId: string) {

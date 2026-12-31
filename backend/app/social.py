@@ -162,5 +162,5 @@ async def callback(provider: str, request: Request, code: str = "", state: str =
         log.warning("Sign-in with %s refused: a different identity is linked", provider)
         return back("/?sso_error=1")
     response = back("/")
-    auth.session(response, auth.user_of(row), row.session_version)
+    await auth.begin(request, response, auth.user_of(row), row.session_version)
     return response

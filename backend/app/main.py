@@ -18,7 +18,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import func, and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, rls, settings, sla, sso, telemetry, timetravel
@@ -186,7 +186,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                            allow_methods=["GET", "POST", "PUT", "PATCH"],
                            allow_headers=["Authorization", "Content-Type", "Idempotency-Key",
                                           "traceparent", "X-Request-ID"],
-                           expose_headers=["X-Next-Cursor", "X-Request-ID"])
+                           expose_headers=["X-Next-Cursor", "X-Total-Count", "X-Request-ID"])
     app.include_router(auth.router)
     app.include_router(accounts.router)
     app.include_router(social.router)
@@ -301,6 +301,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                             sla_status: Literal["breached", "due_soon"] | None = None,
                             created_from: date | None = None, created_to: date | None = None,
                             assigned_role: str | None = None,
+                            execution_status: str | None = None,
+                            created_by: str | None = None,
                             user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
         """Newest first unless sort=oldest. `q` searches the summary. Pass the X-Next-Cursor response header back as `before` for more."""
         limit = max(1, min(limit, 200))
@@ -326,6 +328,12 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             query = query.where(unfinished if state == "open" else ~unfinished)
         if risk_level:
             query = query.where(HITLRequest.risk_level == risk_level)
+        if execution_status:
+            query = query.where(HITLRequest.execution_status == execution_status)
+        if created_by:
+            query = query.where(HITLRequest.created_by == created_by)
+        # Counted before the cursor, so every page reports the same total.
+        counting = select(func.count()).select_from(query.order_by(None).subquery())
         if before:
             created_at, request_id = read_cursor(before)
             past = (lambda c, v: c < v) if newest else (lambda c, v: c > v)
@@ -334,6 +342,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 and_(HITLRequest.created_at == created_at, past(HITLRequest.id, request_id))))
         async with request.app.state.sessions() as db:
             rows = list(await db.scalars(query.limit(limit + 1)))  # one extra: is there more?
+            response.headers["X-Total-Count"] = str(await db.scalar(counting))
             if len(rows) > limit:
                 rows = rows[:limit]
                 response.headers["X-Next-Cursor"] = make_cursor(rows[-1])
@@ -519,8 +528,13 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                          actor_id: str | None = None, event_type: str | None = None,
                          start: date | None = Query(None, alias="from"),
                          end: date | None = Query(None, alias="to"),
+                         limit: int | None = Query(None, ge=1, le=500),
+                         offset: int = Query(0, ge=0),
+                         order: Literal["asc", "desc"] = "asc",
+                         response: Response = None,
                          user: str = Depends(require("ADMIN", "AUDITOR"))):
-        query = select(AuditLog).order_by(AuditLog.seq_id)
+        query = select(AuditLog).order_by(
+            AuditLog.seq_id.desc() if order == "desc" else AuditLog.seq_id)
         if thread_id:
             query = query.where(AuditLog.thread_id == thread_id)
         if actor_id:
@@ -529,7 +543,11 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             query = query.where(AuditLog.event_type == event_type)
         query = query.where(*filters.between(AuditLog.created_at, start, end))
         async with request.app.state.sessions() as db:
+            total = await db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+            if limit and format == "json":  # an export is always the whole filtered set
+                query = query.limit(limit).offset(offset)
             rows = [as_dict(r) for r in await db.scalars(query)]
+        response.headers["X-Total-Count"] = str(total)
         if format == "csv":
             return Response(to_csv(rows), media_type="text/csv", headers={
                 "Content-Disposition": 'attachment; filename="audit-log.csv"'})

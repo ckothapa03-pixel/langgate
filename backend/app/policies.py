@@ -22,6 +22,7 @@ class Rule(BaseModel):
     field: str
     rule: Literal["max", "max_increase_percent", "admin_above", "finance_above"]
     value: float = Field(ge=0, le=1_000_000, allow_inf_nan=False)
+    enabled: bool = True
 
 
 class Rules(BaseModel):
@@ -73,18 +74,36 @@ async def list_policies(request: Request, admin: str = Depends(require("ADMIN"))
             for tool, fields in FIELDS.items()]
 
 
-@router.put("/{tool_name}")
-async def update_policy(tool_name: str, body: Rules, request: Request,
-                        admin: str = Depends(require("ADMIN"))):
+EDITABLE = ("max", "max_increase_percent", "admin_above", "finance_above")
+
+
+def check_rules(tool_name: str, rules: list[Rule]):
     if tool_name not in FIELDS:
         raise HTTPException(404, "Unknown tool")
-    if any(r.field not in FIELDS[tool_name] for r in body.rules):
+    if any(r.field not in FIELDS[tool_name] for r in rules):
         raise HTTPException(422, f"Rules for {tool_name} can use: {', '.join(FIELDS[tool_name])}")
+    if len({(r.field, r.rule) for r in rules}) != len(rules):
+        raise HTTPException(422, "Each rule can be set only once")
+    on = {(r.field, r.rule): r.value for r in rules if r.enabled}
+    for field in FIELDS[tool_name]:
+        finance, admin = on.get((field, "finance_above")), on.get((field, "admin_above"))
+        if finance is not None and admin is not None and finance > admin:
+            raise HTTPException(422, "The finance approver threshold cannot be above the "
+                                     "admin threshold")
+
+
+def not_editable(tool_name: str, rules: list[dict]) -> list[dict]:
+    """Rules the editor cannot show. Saving must never drop them."""
+    return [r for r in rules
+            if r["rule"] not in EDITABLE or r["field"] not in FIELDS[tool_name]]
+
+
+async def store(request: Request, tool_name: str, rules: list[dict], admin: str, event: str):
     sessions = request.app.state.sessions
-    rules = [r.model_dump() for r in body.rules]
     async with sessions() as db:
         row = await db.get(Policy, (tenant.org(), tool_name))
         before = row.rules if row else []
+        rules = rules + not_editable(tool_name, before)
         if row:
             row.rules = rules
         else:
@@ -92,6 +111,71 @@ async def update_policy(tool_name: str, body: Rules, request: Request,
         db.add(PolicyVersion(tool_name=tool_name, rules=rules, changed_by=admin))
         await db.commit()
     await audit.append(sessions, request_id=tool_name, thread_id="policies",
-                       event_type="POLICY_UPDATED", actor_id=admin,
-                       before_state=before, after_state=rules)
+                       event_type=event, actor_id=admin, before_state=before, after_state=rules)
     return {"tool_name": tool_name, "rules": rules}
+
+
+@router.put("/{tool_name}")
+async def update_policy(tool_name: str, body: Rules, request: Request,
+                        admin: str = Depends(require("ADMIN"))):
+    check_rules(tool_name, body.rules)
+    rules = [r.model_dump(exclude_defaults=True) for r in body.rules]
+    return await store(request, tool_name, rules, admin, "POLICY_UPDATED")
+
+
+class Restore(BaseModel):
+    version: int
+
+
+@router.post("/{tool_name}/restore")
+async def restore_policy(tool_name: str, body: Restore, request: Request,
+                         admin: str = Depends(require("ADMIN"))):
+    """Put an earlier version back in force, as a new version."""
+    if tool_name not in FIELDS:
+        raise HTTPException(404, "Unknown tool")
+    async with request.app.state.sessions() as db:
+        old = await db.scalar(select(PolicyVersion).where(
+            PolicyVersion.id == body.version, PolicyVersion.tool_name == tool_name))
+    if not old:
+        raise HTTPException(404, "No such version")
+    rules = [r for r in old.rules
+             if r["rule"] in EDITABLE and r["field"] in FIELDS[tool_name]]
+    return await store(request, tool_name, rules, admin, "POLICY_RESTORED")
+
+
+class Draft(BaseModel):
+    value: float = Field(ge=0, le=1_000_000_000, allow_inf_nan=False)
+    proposed: float | None = Field(default=None, ge=0, le=1_000_000_000, allow_inf_nan=False)
+    rules: list[Rule] | None = Field(default=None, max_length=20)  # None: the rules in force
+
+
+@router.post("/{tool_name}/simulate")
+async def simulate(tool_name: str, body: Draft, request: Request,
+                   admin: str = Depends(require("ADMIN"))):
+    """What the rules would say about a value. Reads only: nothing is created or run."""
+    if tool_name not in FIELDS:
+        raise HTTPException(404, "Unknown tool")
+    if body.rules is None:
+        rules = (await load(request.app.state.sessions)).get(tool_name, [])
+    else:
+        check_rules(tool_name, body.rules)
+        rules = [r.model_dump(exclude_defaults=True) for r in body.rules]
+    field = FIELDS[tool_name][0]
+    proposed = body.value if body.proposed is None else body.proposed
+    matched, approver, blocked = [], "APPROVER", False
+    for rule in rules:
+        if rule.get("enabled") is False or rule["field"] != field or rule["rule"] not in EDITABLE:
+            continue
+        name, limit = rule["rule"], rule["value"]
+        if name in guardrails.ROLE_RULES:
+            if body.value > limit:
+                matched.append(rule)
+                if name == "admin_above":
+                    approver = "ADMIN"
+                elif approver == "APPROVER":
+                    approver = "FINANCE_APPROVER"
+        elif not guardrails.RULES[name][0]({field: body.value}[field], proposed, limit):
+            matched.append(rule)
+            blocked = True
+    return {"outcome": "BLOCKED" if blocked else "ALLOWED",
+            "approver": None if blocked else approver, "matched": matched}

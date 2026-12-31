@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, Float, ForeignKey, Integer, Index, String, Text, UniqueConstraint
+from sqlalchemy import false, JSON, Boolean, CheckConstraint, Float, ForeignKey, Integer, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .tenant import DEFAULT, Tenant, org
@@ -154,6 +154,12 @@ class SessionToken(Base):
     previous: Mapped[str] = mapped_column(String(32))
     rotated_at: Mapped[float] = mapped_column(Float)
     expires_at: Mapped[float] = mapped_column(Float)
+    # Shown on the "Active sessions" screen (migration 0023).
+    username: Mapped[str | None] = mapped_column(String(128), default=None, index=True)
+    version: Mapped[int | None] = mapped_column(Integer, default=None)
+    device: Mapped[str | None] = mapped_column(String(256), default=None)
+    ip: Mapped[str | None] = mapped_column(String(45), default=None)
+    created_at: Mapped[float | None] = mapped_column(Float, default=None)
 
 
 class Notification(Tenant, Base):
@@ -186,6 +192,7 @@ class AgentKey(Tenant, Base):
     key_days: Mapped[int | None] = mapped_column(Integer, default=None)
     expires_at: Mapped[float | None] = mapped_column(Float, default=None)
     tools: Mapped[list | None] = mapped_column(JSON, default=None)
+    stopped: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 0023
 
 
 class AgentAction(Tenant, Base):

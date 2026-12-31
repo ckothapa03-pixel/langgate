@@ -1,6 +1,16 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- Approval queue keeps the list beside the open request, with separate scrolling, Previous and
+  Next, expand/restore, and a link for each request. Browser Back works on phones
+- Settings, Team, Policies and Agents open as menus of choices
+- Settings: profile name, organization details, and a list of active sessions you can end
+- Team: searchable members, password reset links, and invitations you can resend or revoke
+- Policies: switch rules on and off, test a value without running anything, restore a version
+- Agents: stop or resume chosen agents. Replacing a key no longer re-enables a disabled agent
+- Audit log is paged, and its export follows the filters on screen
+- Overview shows the three gates in one row, each opening the matching requests
+- Database migration 0023
 - New design across the whole app: public home page, stone-gate sign-in pages, an Overview screen,
   full-page review of a request, search and alerts, and layouts for phones. Fonts are bundled
   (Newsreader, Instrument Sans and IBM Plex Mono, SIL Open Font License).

@@ -21,6 +21,7 @@ from . import audit, auth, notify, policies, ratelimit, settings, tenant
 from .db import Account, Invite, Organization
 
 LINK_SECONDS = 24 * 60 * 60
+KEEP_SECONDS = 30 * 24 * 3600
 RESET_SECONDS = 60 * 60
 EMAIL = re.compile(r"[a-z0-9_.+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+")
 SENT = "If that address can be used, we have sent it a link."
@@ -60,7 +61,8 @@ async def create_invite(sessions, kind: str, email: str, data: dict,
                         seconds: int = LINK_SECONDS) -> str:
     token = secrets.token_urlsafe(32)
     async with sessions() as db:
-        await db.execute(delete(Invite).where(Invite.expires_at <= time.time()))
+        # Old links stay a while, so an admin can see that they expired.
+        await db.execute(delete(Invite).where(Invite.expires_at <= time.time() - KEEP_SECONDS))
         # A new link replaces the old one for the same purpose.
         for old in await db.scalars(select(Invite).where(Invite.kind == kind, Invite.email == email)):
             if old.data.get("org_id") == data.get("org_id"):
@@ -266,6 +268,117 @@ async def invite(body: NewInvitation, request: Request,
     await audit.append(sessions, request_id=email, thread_id="users",
                        event_type="USER_INVITED", actor_id=admin, after_state={"role": body.role})
     return {"message": "Invitation sent. It works once, for 24 hours."}
+
+
+async def own_invitations(db) -> list[Invite]:
+    """This organization's invitations. The table is shared, so the filter is here."""
+    rows = await db.scalars(select(Invite).where(Invite.kind == "join"))
+    return [r for r in rows if r.data.get("org_id") == tenant.org()]
+
+
+@router.get("/invitations")
+async def list_invitations(request: Request, admin: str = Depends(auth.require("ADMIN"))):
+    async with request.app.state.sessions() as db:
+        rows = await own_invitations(db)
+    now = time.time()
+
+    def state(row):
+        if row.data.get("revoked"):
+            return "revoked"
+        return "expired" if row.expires_at <= now else "pending"
+
+    return [{"id": r.token_hash, "email": r.email, "role": r.data["role"], "status": state(r),
+             "resent": bool(r.data.get("resent")), "invited_by": r.data.get("invited_by"),
+             "expires_at": r.expires_at}
+            for r in sorted(rows, key=lambda r: -r.expires_at)]
+
+
+async def own_invitation(db, invitation_id: str) -> Invite:
+    row = next((r for r in await own_invitations(db) if r.token_hash == invitation_id), None)
+    if not row:
+        raise HTTPException(404, "Invitation not found")
+    return row
+
+
+@router.post("/invitations/{invitation_id}/revoke", status_code=204)
+async def revoke_invitation(invitation_id: str, request: Request,
+                            admin: str = Depends(auth.require("ADMIN"))):
+    sessions = request.app.state.sessions
+    async with sessions() as db:
+        row = await own_invitation(db, invitation_id)
+        row.expires_at = min(row.expires_at, time.time())  # the link stops working now
+        row.data = {**row.data, "revoked": True}
+        email = row.email
+        await db.commit()
+    await audit.append(sessions, request_id=email, thread_id="users",
+                       event_type="INVITE_REVOKED", actor_id=admin)
+
+
+@router.post("/invitations/{invitation_id}/resend", status_code=202)
+async def resend_invitation(invitation_id: str, request: Request,
+                            admin: str = Depends(auth.require("ADMIN"))):
+    sessions = request.app.state.sessions
+    async with sessions() as db:
+        row = await own_invitation(db, invitation_id)
+    email, data = row.email, {**row.data, "resent": True, "revoked": False}
+    await limit(request, "invite", email)
+    if await account_exists(sessions, email):
+        raise HTTPException(409, "This email already has an account")
+    token = await create_invite(sessions, "join", email, data)
+    await send_link(email, f"Join {data['organization']} on LangGate", "join", token)
+    await audit.append(sessions, request_id=email, thread_id="users",
+                       event_type="INVITE_RESENT", actor_id=admin)
+    return {"message": "Invitation sent again. The old link no longer works."}
+
+
+@router.post("/users/{username}/reset-link")
+async def reset_link(username: str, request: Request,
+                     admin: str = Depends(auth.require("ADMIN"))):
+    """A one-hour link so the person picks their own password. The admin never sees it.
+
+    A username that is not an email address has nowhere to send it, so the admin gets
+    the link to hand over.
+    """
+    sessions = request.app.state.sessions
+    async with sessions() as db:
+        row = await db.get(Account, username)  # this organization only
+    if not row or not row.active:
+        raise HTTPException(404, "User not found or disabled")
+    if "@" in username and settings.production() and not os.getenv("SMTP_HOST"):
+        raise HTTPException(409, "Email is not set up on this server (SMTP_HOST)")
+    await limit(request, "reset-link", username)
+    token = await create_invite(sessions, "reset", username, {"version": row.session_version},
+                                RESET_SECONDS)
+    await audit.append(sessions, request_id=username, thread_id="users",
+                       event_type="RESET_LINK_CREATED", actor_id=admin)
+    if "@" in username:
+        await send_link(username, "Reset your LangGate password", "reset", token, "1 hour")
+        return {"sent": True, "link": None}
+    base = os.getenv("APP_URL", "http://localhost:4200").rstrip("/")
+    return {"sent": False, "link": f"{base}/reset#token={token}"}
+
+
+class OrganizationName(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    workspace: str = Field(default="", max_length=80)
+
+
+@router.patch("/organization")
+async def rename_organization(body: OrganizationName, request: Request,
+                              admin: str = Depends(auth.require("ADMIN"))):
+    name, workspace = body.name.strip(), body.workspace.strip()
+    if len(name) < 2:
+        raise HTTPException(422, "Enter your organization's name")
+    sessions = request.app.state.sessions
+    async with sessions() as db:
+        row = await db.get(Organization, tenant.org())
+        before = {"name": row.name, "workspace": row.workspace}
+        row.name, row.workspace = name, workspace or None
+        await db.commit()
+    await audit.append(sessions, request_id=tenant.org(), thread_id="organization",
+                       event_type="ORG_UPDATED", actor_id=admin, before_state=before,
+                       after_state={"name": name, "workspace": workspace or None})
+    return {"name": name, "workspace": workspace or None}
 
 
 class Accept(BaseModel):

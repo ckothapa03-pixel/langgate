@@ -115,7 +115,7 @@ async def list_agents(request: Request, admin: str = Depends(require("ADMIN"))):
     async with request.app.state.sessions() as db:
         return [{"name": a.name, "active": a.active, "created_by": a.created_by,
                  "created_at": a.created_at, "min_risk": a.min_risk,
-                 "expires_at": a.expires_at, "tools": a.tools or []}
+                 "expires_at": a.expires_at, "tools": a.tools or [], "stopped": a.stopped}
                 for a in await db.scalars(select(AgentKey).order_by(AgentKey.name))]
 
 
@@ -155,9 +155,14 @@ async def set_limits(name: str, body: Limits, request: Request,
     """Which tools this key may send, and when it stops working."""
     if any(not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", tool) for tool in body.tools):
         raise HTTPException(422, "Use tool names such as issue_credit")
-    days = body.expires_in_days
-    await change(request, name, {"tools": sorted(set(body.tools)) or None, "key_days": days,
-                                 "expires_at": time.time() + days * 86400 if days else None})
+    # Only what was sent is changed, so each screen can save its own setting.
+    values, days = {}, body.expires_in_days
+    if "tools" in body.model_fields_set:
+        values["tools"] = sorted(set(body.tools)) or None
+    if "expires_in_days" in body.model_fields_set:
+        values |= {"key_days": days, "expires_at": time.time() + days * 86400 if days else None}
+    if values:
+        await change(request, name, values)
     await record(request, "AGENT_LIMITS", admin, name)
 
 
@@ -166,7 +171,7 @@ async def replace_key(name: str, request: Request, admin: str = Depends(require(
     key, digest = new_key()
     async with request.app.state.sessions() as db:
         days = await db.scalar(select(AgentKey.key_days).where(AgentKey.name == name))
-    values = {"key_hash": digest, "active": True}
+    values = {"key_hash": digest}  # a disabled or stopped agent stays that way
     if days:  # a new key gets the full lifetime again
         values["expires_at"] = time.time() + days * 86400
     await change(request, name, values)
@@ -178,6 +183,44 @@ async def replace_key(name: str, request: Request, admin: str = Depends(require(
 async def disable(name: str, request: Request, admin: str = Depends(require("ADMIN"))):
     await change(request, name, {"active": False})
     await record(request, "AGENT_DISABLED", admin, name)
+
+
+@router.post("/agents/{name}/enable", status_code=204)
+async def enable(name: str, request: Request, admin: str = Depends(require("ADMIN"))):
+    await change(request, name, {"active": True})
+    await record(request, "AGENT_ENABLED", admin, name)
+
+
+class Emergency(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=200)
+    stop: bool
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/agents-emergency")
+async def emergency(body: Emergency, request: Request, admin: str = Depends(require("ADMIN"))):
+    """Stop or resume chosen agents. A call already dispatched cannot be recalled."""
+    reason, names = body.reason.strip(), sorted(set(body.names))
+    if not reason:
+        raise HTTPException(422, "A reason is required")
+    sessions = request.app.state.sessions
+    async with audit.transaction(sessions) as db:
+        found = await db.execute(update(AgentKey).where(AgentKey.name.in_(names))
+                                 .values(stopped=body.stop))
+        if found.rowcount != len(names):
+            raise HTTPException(404, "Agent not found")
+        for name in names:
+            await audit.add(db, request_id=name, thread_id="agents",
+                            event_type="AGENT_STOPPED" if body.stop else "AGENT_RESUMED",
+                            actor_id=admin, reason=reason)
+        await db.commit()
+    await events.publish(request.app.state.broker, "SYSTEM_CHANGED", "system")
+    return {"agents": names, "stopped": body.stop}
+
+
+async def stopped(sessions, agent: str) -> bool:
+    async with sessions() as db:
+        return bool(await db.scalar(select(AgentKey.stopped).where(AgentKey.name == agent)))
 
 
 async def latest(db, thread_id: str) -> HITLRequest | None:
@@ -217,6 +260,8 @@ async def submit(body: Submission, request: Request, response: Response,
             await db.execute(delete(AgentAction).where(*mine))  # left behind by a crash
         if await stop.active(sessions):
             raise HTTPException(423, stop.MESSAGE)
+        if await stopped(sessions, agent):
+            raise HTTPException(423, "This agent is stopped by an admin")
         if pending >= MAX_PENDING:
             raise HTTPException(429, "Too many actions are already waiting")
         db.add(AgentAction(agent=agent, external_id=body.external_id, thread_id=thread_id,
@@ -255,7 +300,8 @@ async def status(external_id: str, request: Request, agent: str = Depends(agent_
     _, row = await find(request, agent, external_id)
     approved = row.status in ("APPROVED", "EDITED")
     state = "PENDING" if row.status == "RESUMING" else row.status
-    if approved and await stop.active(request.app.state.sessions):
+    if approved and (await stop.active(request.app.state.sessions)
+                     or await stopped(request.app.state.sessions, agent)):
         approved, state = False, "STOPPED"  # the SDK keeps waiting until the stop is lifted
     return {"external_id": external_id, "request_id": row.id, "status": state,
             "execution_status": row.execution_status,

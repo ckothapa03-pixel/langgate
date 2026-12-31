@@ -104,7 +104,8 @@ def check(policies: dict, tool_name: str, schema: dict, editable: list,
         return errors
 
     for rule in policies.get(tool_name, []):
-        if rule["rule"] in ROLE_RULES:  # who may approve, not what is allowed
+        # Switched off, or about who may approve rather than what is allowed.
+        if rule.get("enabled") is False or rule["rule"] in ROLE_RULES:
             continue
         field, limit = rule["field"], rule["value"]
         passes, message = RULES[rule["rule"]]
@@ -116,7 +117,7 @@ def check(policies: dict, tool_name: str, schema: dict, editable: list,
 def role_needed(policies: dict, tool_name: str, final: dict, role: str) -> str | None:
     """A message when this role may not approve these values."""
     for rule in policies.get(tool_name, []):
-        if rule["rule"] not in ROLE_RULES:
+        if rule.get("enabled") is False or rule["rule"] not in ROLE_RULES:
             continue
         roles, who = ROLE_RULES[rule["rule"]]
         if lookup(final, rule["field"]) > rule["value"] and role not in roles:

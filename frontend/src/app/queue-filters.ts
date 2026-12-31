@@ -1,22 +1,22 @@
 // Search, sort and filter controls above the queue.
-import { Component, DestroyRef, inject, output } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, inject, input, OnChanges, output } from '@angular/core';
 
 @Component({
   selector: 'app-queue-filters',
   template: `
-    <input #q class="search" type="search" aria-label="Search" placeholder="Search by order number or title" (input)="later('q', q.value)" />
+    <input #q data-key="q" class="search" type="search" aria-label="Search" placeholder="Search by order number or title" (input)="later('q', q.value)" />
     <details>
       <summary>Sort and filter</summary>
     <label>
       <span>Order</span>
-      <select #sort (change)="set('sort', sort.value)">
+      <select #sort data-key="sort" (change)="set('sort', sort.value)">
         <option value="newest">Newest first</option>
         <option value="oldest">Oldest first</option>
       </select>
     </label>
     <label>
       <span>Risk</span>
-      <select #risk (change)="set('risk_level', risk.value)">
+      <select #risk data-key="risk_level" (change)="set('risk_level', risk.value)">
         <option value="">All</option>
         <option>CRITICAL</option>
         <option>HIGH</option>
@@ -26,7 +26,7 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
     </label>
       <label>
         <span>Workflow</span>
-        <select #wf (change)="set('workflow_name', wf.value)">
+        <select #wf data-key="workflow_name" (change)="set('workflow_name', wf.value)">
           <option value="">All</option>
           <option value="warranty_refund_v1">Refund</option>
           <option value="warranty_replacement_v1">Replacement</option>
@@ -35,7 +35,7 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
       </label>
       <label>
         <span>Action</span>
-        <select #tool (change)="set('tool_name', tool.value)">
+        <select #tool data-key="tool_name" (change)="set('tool_name', tool.value)">
           <option value="">All</option>
           <option>issue_refund</option>
           <option>send_replacement</option>
@@ -44,7 +44,7 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
       </label>
       <label>
         <span>Needs role</span>
-        <select #role (change)="set('assigned_role', role.value)">
+        <select #role data-key="assigned_role" (change)="set('assigned_role', role.value)">
           <option value="">Any</option>
           <option>APPROVER</option>
           <option>FINANCE_APPROVER</option>
@@ -52,8 +52,16 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
         </select>
       </label>
       <label>
+        <span>Action result</span>
+        <select #result data-key="execution_status" (change)="set('execution_status', result.value)">
+          <option value="">Any</option>
+          <option value="DONE">Executed</option>
+          <option value="FAILED">Failed</option>
+        </select>
+      </label>
+      <label>
         <span>Time limit</span>
-        <select #limit (change)="set('sla_status', limit.value)">
+        <select #limit data-key="sla_status" (change)="set('sla_status', limit.value)">
           <option value="">Any</option>
           <option value="due_soon">Due within 15 minutes</option>
           <option value="breached">Passed</option>
@@ -61,22 +69,41 @@ import { Component, DestroyRef, inject, output } from '@angular/core';
       </label>
       <label>
         <span>Created from (UTC)</span>
-        <input #from type="date" (change)="set('created_from', from.value)" />
+        <input #from data-key="created_from" type="date" (change)="set('created_from', from.value)" />
       </label>
       <label>
         <span>Created to (UTC)</span>
-        <input #to type="date" (change)="set('created_to', to.value)" />
+        <input #to data-key="created_to" type="date" (change)="set('created_to', to.value)" />
       </label>
     </details>
   `,
 })
-export class QueueFilters {
+export class QueueFilters implements AfterViewInit, OnChanges {
+  readonly current = input<Record<string, string>>({});
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly changed = output<Record<string, string>>();
   private values: Record<string, string> = {};
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+  }
+
+  ngOnChanges() {
+    if (Object.keys(this.current()).length) return;
+    this.values = {};
+    for (const control of this.host.nativeElement.querySelectorAll<HTMLInputElement>('[data-key]')) {
+      control.value = control.dataset['key'] === 'sort' ? 'newest' : '';
+    }
+  }
+
+  // Coming back to the queue shows the filters that are still applied.
+  ngAfterViewInit() {
+    this.values = { ...this.current() };
+    for (const control of this.host.nativeElement.querySelectorAll<HTMLInputElement>('[data-key]')) {
+      const value = this.values[control.dataset['key']!];
+      if (value) control.value = value;
+    }
   }
 
   set(key: string, value: string) {

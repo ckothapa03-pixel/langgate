@@ -1,5 +1,5 @@
 // The signed-in user's own password and two-step login.
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, input, signal } from '@angular/core';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 @Component({
   selector: 'app-password',
   template: `
+    @if (only() !== 'two-step') {
     <section>
       <h2>Change password</h2>
       @if (message()) {
@@ -31,7 +32,9 @@ import { AuthService } from './auth.service';
         <button type="submit">Save</button>
       </form>
     </section>
+    }
 
+    @if (only() !== 'password') {
     <section>
       <h2>Two-step login</h2>
       @if (auth.user()?.mfa_needed) {
@@ -79,9 +82,11 @@ import { AuthService } from './auth.service';
         </form>
       }
     </section>
+    }
   `,
 })
 export class Password {
+  readonly only = input<'' | 'password' | 'two-step'>('');
   readonly auth = inject(AuthService);
   private api = inject(ApiService);
   readonly secret = signal('');

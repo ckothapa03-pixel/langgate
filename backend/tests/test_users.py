@@ -31,7 +31,7 @@ def test_admin_manages_users_and_changes_apply_at_once(client):  # noqa: F811
     assert sign_in(client, "second-pass-2").status_code == 401
 
     listing = client.get("/api/v1/users", headers=ADMIN).json()
-    assert all(set(u) == {"username", "role", "active", "mfa", "sso_linked"} for u in listing)
+    assert all(set(u) == {"username", "full_name", "role", "active", "mfa", "sso_linked"} for u in listing)
     log = client.get("/api/v1/audit-logs", headers=ADMIN).text
     assert "USER_CREATED" in log and "second-pass-2" not in log
     assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json()["valid"]

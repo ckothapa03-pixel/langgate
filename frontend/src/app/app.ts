@@ -3,6 +3,8 @@ import { Component, computed, DestroyRef, effect, ElementRef, inject, signal, un
 import { Router, RouterOutlet } from '@angular/router';
 import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
 import { Agents } from './agents';
+import { Nav } from './nav';
+import { Settings } from './settings';
 import { ApiService, EmergencyStop, HitlRequest } from './api.service';
 import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
@@ -23,12 +25,17 @@ import { Resolve } from './resolve';
 import { Review } from './review';
 import { Users } from './users';
 
-type View = 'overview' | 'queue' | 'audit' | 'users' | 'policies' | 'password' | 'agents' | 'reports';
+type View = 'overview' | 'queue' | 'audit' | 'team' | 'policies' | 'settings' | 'security' | 'agents' | 'reports';
+type Tab = 'open' | 'decided';
 
 @Component({
   selector: 'app-root',
-  imports: [Review, RouterOutlet, GraphView, AuditLog, History, Users, Policies, Password, QueueFilters, Resolve, NewRequest, Agents, Reports, Overview, RequestRows, Icon, Logo],
-  host: { '(document:keydown)': 'shortcut($event)' },
+  imports: [Review, RouterOutlet, GraphView, AuditLog, History, Users, Policies, Password, Settings, QueueFilters, Resolve, NewRequest, Agents, Reports, Overview, RequestRows, Icon, Logo],
+  host: {
+    '(document:keydown)': 'shortcut($event)',
+    '(document:click)': 'outside($event)',
+    '(window:resize)': 'menu.set(null)',
+  },
   template: `
     @if (auth.user(); as user) {
     <div class="shell">
@@ -38,7 +45,7 @@ type View = 'overview' | 'queue' | 'audit' | 'users' | 'policies' | 'password' |
           <div class="org"><b aria-hidden="true">{{ initials(org.name) }}</b><span>{{ org.name }}</span></div>
         }
         <nav aria-label="Main">
-          @for (item of nav(); track item.id) {
+          @for (item of menuItems(); track item.id) {
             <button [class.on]="view() === item.id" [class.apart]="item.apart" [attr.aria-current]="view() === item.id ? 'page' : null" (click)="show(item.id)">
               <app-icon [name]="item.icon" /><span>{{ item.name }}</span>
               @if (item.id === 'queue' && pending().length) {
@@ -47,20 +54,23 @@ type View = 'overview' | 'queue' | 'audit' | 'users' | 'policies' | 'password' |
             </button>
           }
         </nav>
-        <details class="who" #menu>
-          <summary>
+        <div class="who" #who>
+          <button #account class="account" aria-haspopup="true" [attr.aria-expanded]="!!menu()" (click)="toggleMenu(account)">
             <b class="avatar" aria-hidden="true">{{ initials(organization()?.full_name || user.username) }}</b>
             <span><strong>{{ organization()?.full_name || user.username }}</strong><small>{{ roleName(user.role) }}</small></span>
             <app-icon name="chevron" />
-          </summary>
-          <div>
-            <button (click)="menu.open = false; show('password')">Account security</button>
-            <button (click)="signOut()">Sign out</button>
-          </div>
-        </details>
+          </button>
+          @if (menu(); as at) {
+            <div class="pop" [style.top.px]="at.top" [style.bottom.px]="at.bottom" [style.left.px]="at.left">
+              <button (click)="menu.set(null); show('security')">Account security</button>
+              <hr />
+              <button (click)="menu.set(null); signOut()">Sign out</button>
+            </div>
+          }
+        </div>
       </aside>
 
-      <div class="work">
+      <div class="work" [class.fit]="view() === 'queue' && !user.mfa_needed">
         <header class="topbar">
           <p class="crumbs">
             @if (organization(); as org) {
@@ -105,6 +115,9 @@ type View = 'overview' | 'queue' | 'audit' | 'users' | 'policies' | 'password' |
             </p>
           }
         }
+        @if (stoppedAgents().length && view() !== 'agents') {
+          <p class="halt" role="alert"><b>Stopped agents:</b> {{ stoppedAgents().join(', ') }}. <button class="link" (click)="nav.go('agents', 'emergency')">Manage</button></p>
+        }
         @if (message()) {
           <p [class]="failed() ? 'alert' : 'message'" role="status">{{ message() }}</p>
         }
@@ -112,65 +125,27 @@ type View = 'overview' | 'queue' | 'audit' | 'users' | 'policies' | 'password' |
         <div class="page">
         @if (user.mfa_needed) {
           <app-password />
-        } @else if (view() === 'reports' && seesNumbers()) {
+        } @else if (view() === 'reports') {
           <app-reports />
-        } @else if (view() === 'audit' && auth.canAudit()) {
+        } @else if (view() === 'audit') {
           <app-audit-log />
-        } @else if (view() === 'password') {
-          <app-password />
-        } @else if (view() === 'users' && user.role === 'ADMIN') {
+        } @else if (view() === 'settings' || view() === 'security') {
+          <app-settings (renamed)="reloadOrganization()" />
+        } @else if (view() === 'team') {
           <app-users />
-        } @else if (view() === 'policies' && user.role === 'ADMIN') {
+        } @else if (view() === 'policies') {
           <app-policies />
-        } @else if (view() === 'agents' && user.role === 'ADMIN') {
+        } @else if (view() === 'agents') {
           <app-agents (stopChanged)="refresh()" />
-        } @else if (selected(); as open) {
-          <p class="trail"><button (click)="selected.set(null)">Approvals</button><span>/</span>Request #{{ open.id.slice(0, 8) }}</p>
-          @if (stale()) {
-            <p class="error">This request is no longer pending.</p>
-          }
-          <!-- tracking by id gives each request a fresh form -->
-          @for (r of [current(open)]; track r.id + r.execution_status) {
-            <header class="subject">
-              <h1>{{ r.summary }}</h1>
-              <span class="risk" [class]="'risk ' + r.risk_level">
-                <app-icon [name]="r.risk_level === 'LOW' ? 'low' : r.risk_level === 'MEDIUM' ? 'medium' : 'high'" />{{ r.risk_level.toLowerCase() }} risk
-              </span>
-              <p>Requested by {{ by(r) }}, {{ age(r.created_at, now()) }} ago</p>
-              @if (statusOf(r) === 'PENDING' && auth.canDecide()) {
-                <p class="claim">
-                  @if (claimer(r); as who) {
-                    Claimed by <b>{{ who }}</b>
-                    @if (who === user.username || user.role === 'ADMIN') {
-                      <button (click)="release(r)">Release</button>
-                    }
-                  } @else {
-                    <button (click)="claim(r)">Claim so others wait</button>
-                  }
-                </p>
-              }
-            </header>
-            <app-graph [requestId]="r.id" [status]="statusOf(r) + r.execution_status" />
-            @if (statusOf(r) === 'UNKNOWN' && user.role === 'ADMIN') {
-              <app-resolve [request]="r" (done)="finished($event)" />
-            }
-            @if (r.execution_status === 'RETRY_SCHEDULED' && user.role === 'ADMIN') {
-              <app-resolve [request]="r" [waiting]="true" (done)="finished($event)" />
-            }
-            <app-review [request]="r" (done)="finished($event)" />
-            @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
-              <app-history [request]="r" (reopened)="reopened($event)" />
-            }
-          }
+        } @else if (view() === 'overview') {
+          <app-overview [pending]="pending()" [recent]="decided()" [total]="openCount()" [now]="now()" [left]="left" [claimer]="claimedBy" [stop]="stop()" (openRequest)="openRequest($event)" (drill)="drill($event.tab, $event.filters)" />
         } @else {
-          @if (view() === 'overview' && seesNumbers()) {
-            <app-overview [waiting]="pending().length" />
-          } @else {
-            <header class="bar">
+          <div class="queue" [class.has]="openId() || creating()" [class.expanded]="expanded()">
+            <header class="bar qhead">
               <div>
                 <h1>Approval queue</h1>
                 <p>
-                  <b class="num">{{ pending().length }}{{ morePending() ? '+' : '' }}</b> pending,
+                  <b class="num">{{ openCount() }}</b> pending,
                   <b class="num stop">{{ urgent() }}</b> of them high risk,
                   <b class="num amber">{{ unknown().length }}</b> to check
                 </p>
@@ -181,38 +156,100 @@ type View = 'overview' | 'queue' | 'audit' | 'users' | 'policies' | 'password' |
                 </button>
               }
             </header>
-            @if (creating() && auth.canStart()) {
-              <app-new-request (created)="created()" />
-            }
-          }
+            <div class="split">
+              <aside class="qlist" aria-label="Requests">
+                <app-queue-filters [current]="filters()" (changed)="applyFilters($event)" />
+                <div class="tabs">
+                  <button [class.on]="tab() === 'open'" [attr.aria-pressed]="tab() === 'open'" (click)="tab.set('open')">Pending <em>{{ openCount() }}</em></button>
+                  <button [class.on]="tab() === 'decided'" [attr.aria-pressed]="tab() === 'decided'" (click)="tab.set('decided')">Recently decided <em>{{ decidedTotal() }}</em></button>
+                  @if (filtered()) {
+                    <button class="link" (click)="clearFilters()">Clear filters</button>
+                  }
+                </div>
+                <div class="scroller" #rowsBox (scroll)="remember(rowsBox.scrollTop)">
+                  @if (tab() === 'open') {
+                    @if (unknown().length) {
+                      <h2>Needs checking</h2>
+                      <app-rows [compact]="true" [rows]="unknown()" [selected]="openId()" note="Outcome not confirmed" (open)="openRequest($event)" />
+                    }
+                    @if (retrying().length) {
+                      <h2>Waiting to retry</h2>
+                      <app-rows [compact]="true" [rows]="retrying()" [selected]="openId()" note="Will be tried again" (open)="openRequest($event)" />
+                    }
+                    <app-rows [compact]="true" [rows]="pending()" [selected]="openId()" [now]="now()" [claimer]="claimedBy" [empty]="filtered() ? 'No waiting request matches.' : 'Nothing is waiting.'" (open)="openRequest($event)" />
+                    @if (morePending()) {
+                      <button (click)="showMorePending()">Show more pending</button>
+                    }
+                  } @else {
+                    <app-rows [compact]="true" [rows]="decided()" [done]="true" [selected]="openId()" [empty]="filtered() ? 'No decided request matches.' : 'No decisions yet.'" (open)="openRequest($event)" />
+                    @if (moreDecided()) {
+                      <button (click)="showMore()">Show more</button>
+                    }
+                  }
+                </div>
+              </aside>
 
-          @if (view() === 'overview' && seesNumbers()) {
-            <div class="bar">
-              <h2>Awaiting review</h2>
-              <button class="link" (click)="show('queue')">View all <app-icon name="arrow" /></button>
+              <section class="qdetail" #pane aria-label="Selected request">
+                @if (creating() && auth.canStart()) {
+                  <app-new-request (created)="created()" />
+                } @else if (openId()) {
+                  <div class="pane-bar">
+                    <button class="link back" (click)="nav.go('queue')">‹ Back to queue</button>
+                    <span class="id">Request #{{ openId().slice(0, 8) }}</span>
+                    <span class="steps">
+                      <button [disabled]="position() <= 0" (click)="step(-1)">‹ Previous</button>
+                      <span aria-live="polite">{{ position() < 0 ? '–' : position() + 1 }} of {{ rows().length }}{{ (tab() === 'open' ? morePending() : moreDecided()) ? '+' : '' }}</span>
+                      <button [disabled]="position() < 0 || position() + 1 >= rows().length" (click)="step(1)">Next ›</button>
+                      <button class="expand" [attr.aria-pressed]="expanded()" (click)="expanded.set(!expanded())">{{ expanded() ? 'Restore' : 'Expand' }}</button>
+                    </span>
+                  </div>
+                  @if (selected(); as open) {
+                    @if (stale()) {
+                      <p class="error">This request is no longer pending.</p>
+                    }
+                    <!-- tracking by id gives each request a fresh form -->
+                    @for (r of [current(open)]; track r.id + r.execution_status) {
+                      <header class="subject">
+                        <h1>{{ r.summary }}</h1>
+                        <span class="risk" [class]="'risk ' + r.risk_level">
+                          <app-icon [name]="r.risk_level === 'LOW' ? 'low' : r.risk_level === 'MEDIUM' ? 'medium' : 'high'" />{{ r.risk_level.toLowerCase() }} risk
+                        </span>
+                        <p>Requested by {{ by(r) }}, {{ age(r.created_at, now()) }} ago</p>
+                        @if (statusOf(r) === 'PENDING' && auth.canDecide()) {
+                          <p class="claim">
+                            @if (claimer(r); as who) {
+                              Claimed by <b>{{ who }}</b>
+                              @if (who === user.username || user.role === 'ADMIN') {
+                                <button (click)="release(r)">Release</button>
+                              }
+                            } @else {
+                              <span class="left">{{ timeLeft(r) }}</span>
+                              <button (click)="claim(r)">Claim so others wait</button>
+                            }
+                          </p>
+                        }
+                      </header>
+                      <app-graph [requestId]="r.id" [status]="statusOf(r) + r.execution_status" />
+                      @if (statusOf(r) === 'UNKNOWN' && user.role === 'ADMIN') {
+                        <app-resolve [request]="r" (done)="finished($event)" />
+                      }
+                      @if (r.execution_status === 'RETRY_SCHEDULED' && user.role === 'ADMIN') {
+                        <app-resolve [request]="r" [waiting]="true" (done)="finished($event)" />
+                      }
+                      <app-review [request]="r" (done)="finished($event)" />
+                      @if (r.status !== 'PENDING' && (auth.canDecide() || auth.canAudit())) {
+                        <app-history [request]="r" (reopened)="reopened($event)" />
+                      }
+                    }
+                  } @else {
+                    <p class="empty">{{ missing() ? 'This request was not found.' : 'Loading…' }}</p>
+                  }
+                } @else {
+                  <p class="empty">Choose a request to see it here. Nothing runs until a person lets it through.</p>
+                }
+              </section>
             </div>
-            <app-rows [rows]="pending().slice(0, 5)" [now]="now()" [left]="left" [claimer]="claimedBy" empty="Nothing is waiting. Nothing runs until a person lets it through." (open)="openRequest($event)" />
-          } @else {
-            <app-queue-filters (changed)="applyFilters($event)" />
-            @if (unknown().length) {
-              <h2>Needs checking</h2>
-              <app-rows [rows]="unknown()" note="Outcome not confirmed" (open)="openRequest($event)" />
-            }
-            @if (retrying().length) {
-              <h2>Waiting to retry</h2>
-              <app-rows [rows]="retrying()" note="Nothing was sent. It will be tried again." (open)="openRequest($event)" />
-            }
-            <h2>Waiting for a decision</h2>
-            <app-rows [rows]="pending()" [now]="now()" [left]="left" [claimer]="claimedBy" [empty]="filtered() ? 'No waiting request matches.' : 'Nothing is waiting.'" (open)="openRequest($event)" />
-            @if (morePending()) {
-              <button (click)="showMorePending()">Show more pending</button>
-            }
-            <h2>Recently decided</h2>
-            <app-rows [rows]="decided()" [done]="true" empty="No decisions yet." (open)="openRequest($event)" />
-            @if (moreDecided()) {
-              <button (click)="showMore()">Show more</button>
-            }
-          }
+          </div>
         }
         </div>
       </div>
@@ -225,6 +262,7 @@ type View = 'overview' | 'queue' | 'audit' | 'users' | 'policies' | 'password' |
 export class App {
   private api = inject(ApiService);
   private router = inject(Router);
+  readonly nav = inject(Nav);
   readonly auth = inject(AuthService);
 
   private readonly all = signal<HitlRequest[]>([]);
@@ -243,19 +281,42 @@ export class App {
   readonly urgent = computed(
     () => this.pending().filter((r) => ['HIGH', 'CRITICAL'].includes(r.risk_level)).length,
   );
-  private readonly filters = signal<Record<string, string>>({});
+  readonly filters = signal<Record<string, string>>({});
   readonly filtered = computed(() =>
     Object.entries(this.filters()).some(([key, value]) => key !== 'sort' && value),
   );
   readonly morePending = signal(false);
   readonly moreDecided = signal(false);
-  private decidedLimit = 8;
+  private decidedLimit = 30;
   private pendingPages = 1; // pages of 200
   private latest = 0; // so a slow, older answer never replaces a newer one
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
   readonly failed = signal(false); // true shows the message in red
-  readonly view = signal<View>('overview');
+  // The screen in the address bar, limited to what this role may open.
+  readonly view = computed<View>(() => {
+    const asked = this.nav.path()[0] as View;
+    if (asked === 'security' || this.menuItems().some((i) => i.id === asked)) return asked;
+    return this.seesNumbers() ? 'overview' : 'queue';
+  });
+  readonly openId = computed(() => (this.view() === 'queue' ? (this.nav.path()[1] ?? '') : ''));
+  readonly tab = signal<Tab>('open');
+  readonly expanded = signal(false);
+  readonly missing = signal(false);
+  readonly menu = signal<{ top: number | null; bottom: number | null; left: number } | null>(null);
+  readonly stoppedAgents = signal<string[]>([]);
+  private readonly openTotal = signal(0);
+  readonly decidedTotal = signal(0);
+  readonly openCount = computed(() => (this.morePending() ? this.openTotal() : this.pending().length));
+  readonly rows = computed(() =>
+    this.tab() === 'open' ? [...this.unknown(), ...this.retrying(), ...this.pending()] : this.decided(),
+  );
+  readonly position = computed(() => this.rows().findIndex((r) => r.id === this.openId()));
+  private readonly who = viewChild<ElementRef<HTMLElement>>('who');
+  private readonly rowsBox = viewChild<ElementRef<HTMLElement>>('rowsBox');
+  private readonly pane = viewChild<ElementRef<HTMLElement>>('pane');
+  private scrolled: Record<Tab, number> = { open: 0, decided: 0 }; // each tab keeps its place
+  private pageScroll = 0; // the list's place on a phone, where the page itself scrolls
   readonly query = signal('');
   private readonly find = viewChild<ElementRef<HTMLInputElement>>('find');
   readonly now = signal(Date.now());
@@ -278,7 +339,24 @@ export class App {
     const router = this.router;
     effect(() => {
       // Signed in: leave the address of whichever signed-out page was open.
-      if (this.username()) untracked(() => router.navigateByUrl('/', { replaceUrl: true }));
+      if (!this.username()) return;
+      untracked(() => {
+        const asked = this.nav.takeAsked();
+        router.navigateByUrl('/', { replaceUrl: true }).then(() => asked && this.nav.restore(asked));
+      });
+    });
+    // Each tab returns to where it was left, also after visiting another screen.
+    effect(() => {
+      const box = this.rowsBox();
+      const tab = this.tab();
+      if (box) setTimeout(() => (box.nativeElement.scrollTop = this.scrolled[tab]));
+    });
+    let previous = '';
+    effect(() => {
+      const id = this.openId();
+      if (!this.username()) return;
+      untracked(() => this.opened(id, previous));
+      previous = id;
     });
     effect((onCleanup) => {
       // Nothing to listen to until two-step login is set up.
@@ -298,7 +376,7 @@ export class App {
   readonly seesNumbers = computed(() => this.auth.canDecide() || this.auth.canAudit());
 
   // Only the pages this role may open. The server enforces the same rules.
-  readonly nav = computed(() => {
+  readonly menuItems = computed(() => {
     const admin = this.auth.user()?.role === 'ADMIN';
     const items: { id: View; name: string; icon: string; show: boolean; apart?: boolean }[] = [
       { id: 'overview', name: 'Overview', icon: 'home', show: this.seesNumbers() },
@@ -306,16 +384,16 @@ export class App {
       { id: 'agents', name: 'Agents', icon: 'layers', show: admin },
       { id: 'policies', name: 'Policies', icon: 'shield', show: admin },
       { id: 'audit', name: 'Audit log', icon: 'log', show: this.auth.canAudit() },
-      { id: 'users', name: 'Team', icon: 'team', show: admin, apart: true },
+      { id: 'team', name: 'Team', icon: 'team', show: admin, apart: true },
       { id: 'reports', name: 'Reports', icon: 'chart', show: this.seesNumbers(), apart: !admin },
-      { id: 'password', name: 'Settings', icon: 'gear', show: true },
+      { id: 'settings', name: 'Settings', icon: 'gear', show: true },
     ];
     return items.filter((i) => i.show);
   });
 
   readonly hits = computed(() => {
     const q = this.query().trim().toLowerCase();
-    const pages = this.nav().map((n) => ({ id: n.id as string, name: n.name, kind: 'Page', request: null as HitlRequest | null }));
+    const pages = this.menuItems().map((n) => ({ id: n.id as string, name: n.name, kind: 'Page', request: null as HitlRequest | null }));
     const requests = this.all().map((r) => ({ id: r.id, name: r.summary, kind: 'Request', request: r as HitlRequest | null }));
     return [...pages, ...requests].filter((h) => h.name.toLowerCase().includes(q)).slice(0, 8);
   });
@@ -330,16 +408,82 @@ export class App {
   }
 
   show(view: View) {
-    this.view.set(view);
+    this.nav.go(view);
     this.message.set('');
-    this.selected.set(null);
   }
 
   openRequest(r: HitlRequest) {
-    this.view.set('queue');
-    this.selected.set(r);
+    if (!this.openId()) this.pageScroll = scrollY;
+    this.tab.set(['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status) ? 'open' : 'decided');
+    this.creating.set(false);
     this.message.set('');
+    this.nav.go('queue', r.id);
+  }
+
+  // Runs when the address points at another request, or at none.
+  private opened(id: string, previous: string) {
+    this.missing.set(false);
+    if (!id) {
+      this.selected.set(null);
+      if (previous) setTimeout(() => scrollTo(0, this.pageScroll));
+      return;
+    }
     scrollTo(0, 0);
+    const pane = this.pane();
+    if (pane) pane.nativeElement.scrollTop = 0;
+    const known = this.all().find((r) => r.id === id);
+    this.selected.set(known ?? null);
+    if (!known) this.fetch(id);
+  }
+
+  // A direct link to a request that is not in the lists.
+  private fetch(id: string) {
+    this.api.request(id).subscribe({
+      next: (r) => {
+        if (this.openId() !== id) return;
+        this.selected.set(r);
+        this.tab.set(['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status) ? 'open' : 'decided');
+      },
+      error: () => this.missing.set(true),
+    });
+  }
+
+  step(by: number) {
+    const next = this.rows()[this.position() + by];
+    if (next) this.nav.replace('queue', next.id);
+  }
+
+  remember(top: number) {
+    this.scrolled[this.tab()] = top;
+  }
+
+  toggleMenu(button: HTMLElement) {
+    if (this.menu()) return this.menu.set(null);
+    const at = button.getBoundingClientRect();
+    const above = at.top > 130;
+    this.menu.set({
+      top: above ? null : at.bottom + 6,
+      bottom: above ? innerHeight - at.top + 6 : null,
+      left: Math.max(8, Math.min(at.left, innerWidth - 228)),
+    });
+  }
+
+  outside(event: Event) {
+    if (this.menu() && !this.who()?.nativeElement.contains(event.target as Node)) this.menu.set(null);
+  }
+
+  drill(tab: Tab, filters: Record<string, string>) {
+    this.applyFilters(filters);
+    this.tab.set(tab);
+    this.show('queue');
+  }
+
+  clearFilters() {
+    this.applyFilters({});
+  }
+
+  reloadOrganization() {
+    this.api.organization().subscribe({ next: (o) => this.organization.set(o), error: () => {} });
   }
 
   pick(hit: { id: string; request: HitlRequest | null }) {
@@ -349,6 +493,10 @@ export class App {
   }
 
   shortcut(event: KeyboardEvent) {
+    if (event.key === 'Escape' && this.menu()) {
+      this.menu.set(null);
+      this.who()?.nativeElement.querySelector('button')?.focus();
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       this.find()?.nativeElement.focus();
@@ -411,7 +559,9 @@ export class App {
 
   signOut() {
     this.auth.logout();
-    this.view.set('overview');
+    this.nav.clear();
+    this.tab.set('open');
+    this.filters.set({});
     this.query.set('');
     this.router.navigateByUrl('/signin');
     this.creating.set(false);
@@ -429,6 +579,9 @@ export class App {
     const mine = ++this.latest;
     if (!this.auth.user()?.mfa_needed) {
       this.api.emergencyStop().subscribe({ next: (s) => this.stop.set(s), error: () => {} });
+      if (this.auth.user()?.role === 'ADMIN') {
+        this.api.agents().subscribe({ next: (a) => this.stoppedAgents.set(a.filter((x) => x.stopped).map((x) => x.name)), error: () => {} });
+      }
     }
     forkJoin({
       open: this.openPages(),
@@ -447,6 +600,8 @@ export class App {
         const rest = (done.body ?? []).filter((r) => r.status !== 'UNKNOWN');
         this.all.set([...open.items, ...rest, ...unknown]);
         this.morePending.set(open.more);
+        this.openTotal.set(open.total);
+        this.decidedTotal.set(Number(done.headers.get('X-Total-Count') ?? rest.length));
         this.moreDecided.set(done.headers.has('X-Next-Cursor') && this.decidedLimit < 200);
       },
       error: () => this.fail('Cannot reach the server. Check your connection and try again.'),
@@ -467,8 +622,9 @@ export class App {
         (all, response) => ({
           items: [...all.items, ...(response.body ?? [])],
           more: response.headers.has('X-Next-Cursor'),
+          total: Number(response.headers.get('X-Total-Count') ?? 0),
         }),
-        { items: [] as HitlRequest[], more: false },
+        { items: [] as HitlRequest[], more: false, total: 0 },
       ),
     );
   }
@@ -481,7 +637,6 @@ export class App {
   applyFilters(filters: Record<string, string>) {
     this.pendingPages = 1;
     this.filters.set(filters);
-    this.selected.set(null);
     this.refresh();
   }
 
@@ -492,6 +647,7 @@ export class App {
 
   created() {
     this.creating.set(false);
+    this.tab.set('open');
     this.notify('Request created. It is waiting for approval.');
     this.refresh();
   }
@@ -503,13 +659,13 @@ export class App {
 
   reopened(text: string) {
     this.notify(text);
-    this.selected.set(null);
+    this.nav.replace('queue');
     this.refresh();
   }
 
   finished(result: string) {
     this.notify(`Done: ${result}`);
-    this.selected.set(null);
+    this.nav.replace('queue');
     this.refresh();
   }
 }

@@ -384,6 +384,28 @@
    }
   },
   "/api/v1/invitations": {
+   "get": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "List Invitations",
+    "operationId": "list_invitations_api_v1_invitations_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   },
    "post": {
     "tags": [
      "Accounts"
@@ -402,6 +424,203 @@
     },
     "responses": {
      "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/invitations/{invitation_id}/revoke": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Revoke Invitation",
+    "operationId": "revoke_invitation_api_v1_invitations__invitation_id__revoke_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "invitation_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Invitation Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/invitations/{invitation_id}/resend": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Resend Invitation",
+    "operationId": "resend_invitation_api_v1_invitations__invitation_id__resend_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "invitation_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Invitation Id"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/users/{username}/reset-link": {
+   "post": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Reset Link",
+    "description": "A one-hour link so the person picks their own password. The admin never sees it.\n\nA username that is not an email address has nowhere to send it, so the admin gets\nthe link to hand over.",
+    "operationId": "reset_link_api_v1_users__username__reset_link_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "username",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Username"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/organization": {
+   "get": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Organization",
+    "operationId": "organization_api_v1_organization_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   },
+   "patch": {
+    "tags": [
+     "Accounts"
+    ],
+    "summary": "Rename Organization",
+    "operationId": "rename_organization_api_v1_organization_patch",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OrganizationName"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
@@ -464,30 +683,6 @@
       }
      }
     }
-   }
-  },
-  "/api/v1/organization": {
-   "get": {
-    "tags": [
-     "Accounts"
-    ],
-    "summary": "Organization",
-    "operationId": "organization_api_v1_organization_get",
-    "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "HTTPBearer": []
-     }
-    ]
    }
   },
   "/api/v1/auth/social": {
@@ -981,6 +1176,136 @@
     ]
    }
   },
+  "/api/v1/users/me": {
+   "get": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "My Profile",
+    "operationId": "my_profile_api_v1_users_me_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   },
+   "patch": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "Update Profile",
+    "operationId": "update_profile_api_v1_users_me_patch",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Profile"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/users/me/sessions": {
+   "get": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "My Sessions",
+    "operationId": "my_sessions_api_v1_users_me_sessions_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/v1/users/me/sessions/{sid}": {
+   "delete": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "End Session",
+    "operationId": "end_session_api_v1_users_me_sessions__sid__delete",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "sid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Sid"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/users/{username}": {
    "patch": {
     "tags": [
@@ -1314,6 +1639,118 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/Rules"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/policies/{tool_name}/restore": {
+   "post": {
+    "tags": [
+     "Policies"
+    ],
+    "summary": "Restore Policy",
+    "description": "Put an earlier version back in force, as a new version.",
+    "operationId": "restore_policy_api_v1_policies__tool_name__restore_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "tool_name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Tool Name"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Restore"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/policies/{tool_name}/simulate": {
+   "post": {
+    "tags": [
+     "Policies"
+    ],
+    "summary": "Simulate",
+    "description": "What the rules would say about a value. Reads only: nothing is created or run.",
+    "operationId": "simulate_api_v1_policies__tool_name__simulate_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "tool_name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Tool Name"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Draft"
        }
       }
      }
@@ -1693,6 +2130,91 @@
       }
      }
     }
+   }
+  },
+  "/api/v1/agents/{name}/enable": {
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Enable",
+    "operationId": "enable_api_v1_agents__name__enable_post",
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/agents-emergency": {
+   "post": {
+    "tags": [
+     "Agents"
+    ],
+    "summary": "Emergency",
+    "description": "Stop or resume chosen agents. A call already dispatched cannot be recalled.",
+    "operationId": "emergency_api_v1_agents_emergency_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Emergency"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
    }
   },
   "/api/v1/agent/actions": {
@@ -2338,6 +2860,38 @@
        ],
        "title": "Assigned Role"
       }
+     },
+     {
+      "name": "execution_status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Execution Status"
+      }
+     },
+     {
+      "name": "created_by",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Created By"
+      }
      }
     ],
     "responses": {
@@ -2656,6 +3210,49 @@
        ],
        "title": "To"
       }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "maximum": 500,
+         "minimum": 1
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
+      }
+     },
+     {
+      "name": "order",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "asc",
+        "desc"
+       ],
+       "type": "string",
+       "default": "asc",
+       "title": "Order"
+      }
      }
     ],
     "responses": {
@@ -2905,6 +3502,79 @@
     ],
     "title": "DecidePayload"
    },
+   "Draft": {
+    "properties": {
+     "value": {
+      "type": "number",
+      "maximum": 1000000000.0,
+      "minimum": 0.0,
+      "title": "Value"
+     },
+     "proposed": {
+      "anyOf": [
+       {
+        "type": "number",
+        "maximum": 1000000000.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Proposed"
+     },
+     "rules": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/Rule"
+        },
+        "type": "array",
+        "maxItems": 20
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rules"
+     }
+    },
+    "type": "object",
+    "required": [
+     "value"
+    ],
+    "title": "Draft"
+   },
+   "Emergency": {
+    "properties": {
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 200,
+      "minItems": 1,
+      "title": "Names"
+     },
+     "stop": {
+      "type": "boolean",
+      "title": "Stop"
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "names",
+     "stop",
+     "reason"
+    ],
+    "title": "Emergency"
+   },
    "Floor": {
     "properties": {
      "min_risk": {
@@ -3079,6 +3749,27 @@
     ],
     "title": "NewUser"
    },
+   "OrganizationName": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 2,
+      "title": "Name"
+     },
+     "workspace": {
+      "type": "string",
+      "maxLength": 80,
+      "title": "Workspace",
+      "default": ""
+     }
+    },
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "OrganizationName"
+   },
    "PasswordChange": {
     "properties": {
      "current_password": {
@@ -3099,6 +3790,21 @@
      "new_password"
     ],
     "title": "PasswordChange"
+   },
+   "Profile": {
+    "properties": {
+     "full_name": {
+      "type": "string",
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Full Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "full_name"
+    ],
+    "title": "Profile"
    },
    "Proof": {
     "properties": {
@@ -3233,6 +3939,19 @@
     ],
     "title": "Resolution"
    },
+   "Restore": {
+    "properties": {
+     "version": {
+      "type": "integer",
+      "title": "Version"
+     }
+    },
+    "type": "object",
+    "required": [
+     "version"
+    ],
+    "title": "Restore"
+   },
    "Rewind": {
     "properties": {
      "checkpoint_id": {
@@ -3286,6 +4005,11 @@
       "maximum": 1000000.0,
       "minimum": 0.0,
       "title": "Value"
+     },
+     "enabled": {
+      "type": "boolean",
+      "title": "Enabled",
+      "default": true
      }
     },
     "type": "object",
