@@ -4,6 +4,8 @@
 - A failure while a request is being created no longer loses or duplicates it. The request, its
   audit record and its alert are saved together, and an agent's interrupted submission is finished
   by a retry or in the background. Database migration 0024
+- A raised minimum risk level now applies to a recovered submission and to a reopened agent
+  action. A slow worker that another has replaced can no longer save or release the submission
 - **Changed:** an agent that reuses an `external_id` with any different summary, reason, risk level,
   editable fields or arguments now gets 409. Before, only the tool and arguments were compared
 - AI complaint intake now refuses unclear proposals. A missing action is no longer read as a

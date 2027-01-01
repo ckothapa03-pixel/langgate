@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import guardrails, policies, submissions, telemetry
 from .auth import require
-from .db import Claim, HITLRequest
+from .db import AgentKey, Claim, HITLRequest
 
 REOPENABLE = ("REJECTED", "EXPIRED")
 LOCK_SECONDS = 120  # frees the lock if the server dies part way
@@ -103,6 +103,13 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
         payload.pop("gate_version")
         row = HITLRequest(thread_id=thread_id,
                           checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], created_by=user, **payload)
+        if row.workflow_name == "external_action_v1":
+            # Never below what it was, nor below what the admin requires today.
+            async with state.sessions() as db:
+                floor = await db.scalar(select(AgentKey.min_risk).where(
+                    AgentKey.name == row.context_snapshot["agent"]))
+            row.risk_level = submissions.highest(row.risk_level, old.risk_level,
+                                                 floor or old.risk_level)
         row.assigned_role = guardrails.assigned_role(
             await policies.load(state.sessions), row.tool_name, row.proposed_args)
         await submissions.save(

@@ -250,6 +250,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 snapshot = await graph.aget_state(config)
             payload = dict(snapshot.tasks[0].interrupts[0].value)
             payload.pop("gate_version")
+            if asked := inputs.get("external"):
+                # A checkpoint from an earlier try may hold a lower level than is allowed now.
+                payload["risk_level"] = submissions.highest(payload["risk_level"],
+                                                            asked["risk_level"])
             row = HITLRequest(id=request_id, thread_id=thread_id,
                               checkpoint_id=snapshot.config["configurable"]["checkpoint_id"],
                               created_by=user, **payload)
@@ -262,6 +266,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 row = await existing()
                 if not row:
                     raise
+            except submissions.LeaseLost:  # a newer worker took over while this one was slow
+                row = await existing()
+                if not row:
+                    raise HTTPException(409, "This action is still being created")
         return {"thread_id": row.thread_id, "request_id": row.id, "status": row.status}
 
     app.state.create_run = create_run

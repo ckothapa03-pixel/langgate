@@ -23,6 +23,14 @@ LEVELS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 log = logging.getLogger("langgate.submissions")
 
 
+class LeaseLost(Exception):
+    """Another worker took over this reservation, so this one must not write."""
+
+
+def highest(*levels: str) -> str:
+    return max(levels, key=LEVELS.index)
+
+
 def _canonical(value):
     """200 and 200.0 are the same request."""
     if isinstance(value, float) and value.is_integer():
@@ -48,14 +56,16 @@ async def save(state, row: HITLRequest, *, event_type: str, actor: str, before=N
     """Store a new request with everything that must never be missing from it."""
     row.id = row.id or str(uuid.uuid4())
     async with audit.transaction(state.sessions) as db:
+        if reservation:  # first, so the row stays locked until the commit
+            ended = await db.execute(update(AgentAction).where(*reservation)
+                                     .values(payload=None, lease_until=0))
+            if ended.rowcount != 1:
+                raise LeaseLost  # leaving without a commit writes nothing
         db.add(row)
         await audit.add(db, request_id=row.id, thread_id=row.thread_id, event_type=event_type,
                         actor_id=actor, before_state=before, after_state=row.proposed_args,
                         reason=reason)  # flushes the row first
         alerting = notify.stage(db, "REQUEST_CREATED", row)
-        if reservation:
-            await db.execute(update(AgentAction).where(*reservation)
-                             .values(payload=None, lease_until=0))
         await db.commit()
     # Only live updates and delivery are left, and neither can lose the request.
     await events.publish(state.broker, "REQUEST_CREATED", row.id)
@@ -65,6 +75,11 @@ async def save(state, row: HITLRequest, *, event_type: str, actor: str, before=N
 
 def mine(agent: str, external_id: str) -> tuple:
     return AgentAction.agent == agent, AgentAction.external_id == external_id
+
+
+def held(agent: str, external_id: str, lease: float) -> tuple:
+    """The reservation, only while this lease is still the one on it."""
+    return *mine(agent, external_id), AgentAction.lease_until == lease
 
 
 async def claim(sessions, agent: str, external_id: str) -> float | None:
@@ -87,16 +102,16 @@ async def complete(state, agent: str, external_id: str, lease: float) -> dict:
     try:
         external = dict(action.payload or {})
         if external:  # the admin may have raised the minimum since the first try
-            external["risk_level"] = max(external["risk_level"], floor, key=LEVELS.index)
+            external["risk_level"] = highest(external["risk_level"], floor)
         return await state.create_run(state, action.thread_id, {"external": external},
                                       f"agent:{agent}", action.request_id,
-                                      reservation=mine(agent, external_id))
+                                      reservation=held(agent, external_id, lease))
     except Exception:
         # Keep the reservation, so the id still means the same thing; let a retry start now.
         try:
             async with state.sessions() as db:
                 await db.execute(update(AgentAction)
-                                 .where(*mine(agent, external_id), AgentAction.lease_until == lease)
+                                 .where(*held(agent, external_id, lease))
                                  .values(lease_until=0))
                 await db.commit()
         except Exception:
