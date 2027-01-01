@@ -99,6 +99,17 @@ class ExecutionAttempt(Tenant, Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
 
+class SlaWarning(Tenant, Base):
+    """A time limit warning that has been announced (migration 0025)."""
+
+    __tablename__ = "sla_warnings"
+
+    org_id: Mapped[str] = mapped_column(String(32), primary_key=True, default=org, server_default=DEFAULT)
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    threshold: Mapped[str] = mapped_column(String(16), primary_key=True)
+    expires_at: Mapped[float] = mapped_column(Float, index=True)  # the request's deadline
+
+
 class SystemFlag(Tenant, Base):
     """Switches that apply to the whole system, such as the emergency stop (migration 0018)."""
 

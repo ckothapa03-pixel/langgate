@@ -1,6 +1,11 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- **Changed:** "due soon" now means one thing everywhere: the last quarter of the time limit, at
+  most 15 minutes. The queue filter used a flat 15 minutes, so a CRITICAL request now shows as due
+  soon for its last 3 minutes 45 seconds
+- Each request is warned about once, across organizations, restarts and API copies. Before, the
+  warning repeated on every check when more than one organization had one. Database migration 0025
 - A failure while a request is being created no longer loses or duplicates it. The request, its
   audit record and its alert are saved together, and an agent's interrupted submission is finished
   by a retry or in the background. Database migration 0024

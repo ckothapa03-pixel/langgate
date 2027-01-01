@@ -1,17 +1,21 @@
 """Time limits per risk level. An overdue request expires and its action never runs."""
 import logging
 import os
+import time
 from datetime import datetime, timedelta, timezone
 
 from langgraph.types import Command
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 
 from . import tenant
 from . import audit, events, notify, telemetry
-from .db import HITLRequest, now_iso
+from .db import HITLRequest, SlaWarning, now_iso
 
 DEFAULT_SECONDS = {"CRITICAL": 15 * 60, "HIGH": 60 * 60, "MEDIUM": 4 * 3600, "LOW": 24 * 3600}
 REASON = "Nobody decided within the time limit"
+DUE_SOON = "DUE_SOON"  # the only threshold that needs its own record; see warn()
+MAX_WINDOW = 15 * 60
 log = logging.getLogger("langgate.sla")
 
 
@@ -63,19 +67,45 @@ async def expire(state, row: HITLRequest):
     await notify.alert(state.sessions, "SLA_BREACHED", row)
 
 
-def due_soon(row: HITLRequest) -> bool:
-    # The last quarter of the limit, and never more than 15 minutes.
-    window = min(15 * 60, seconds_for(row.risk_level) / 4)
-    return 0 < (deadline(row) - datetime.now(timezone.utc)).total_seconds() <= window
+def window_seconds(level: str) -> float:
+    """How long before its deadline a request is "due soon": the last quarter of its limit,
+    and never more than 15 minutes. Reports, queue filters and warnings all use this."""
+    return min(MAX_WINDOW, seconds_for(level) / 4)
+
+
+def due_soon(row: HITLRequest, now: datetime | None = None) -> bool:
+    left = (deadline(row) - (now or datetime.now(timezone.utc))).total_seconds()
+    return 0 < left <= window_seconds(row.risk_level)
+
+
+def due_soon_created(level: str, now: datetime) -> tuple[datetime, datetime]:
+    """The same rule for a database query: created after the first, no later than the second."""
+    oldest = now - timedelta(seconds=seconds_for(level))
+    return oldest, oldest + timedelta(seconds=window_seconds(level))
 
 
 async def warn(state, rows: list):
-    """Tell open screens once about each request that is nearly out of time."""
-    warned = getattr(state, "warned", set())
-    soon = {row.id for row in rows if due_soon(row)}
-    for request_id in soon - warned:
+    """Tell open screens once about each of one organization's requests that is nearly out of
+    time. What was announced is kept in the database, so neither a restart nor a second API
+    copy announces it again."""
+    now = datetime.now(timezone.utc)
+    soon = {row.id: row for row in rows if due_soon(row, now)}
+    if not soon:
+        return
+    async with state.sessions() as db:
+        done = set(await db.scalars(select(SlaWarning.request_id).where(
+            SlaWarning.threshold == DUE_SOON, SlaWarning.request_id.in_(soon))))
+    for request_id, row in soon.items():
+        if request_id in done:
+            continue
+        async with state.sessions() as db:
+            db.add(SlaWarning(request_id=request_id, threshold=DUE_SOON,
+                              expires_at=deadline(row).timestamp()))
+            try:
+                await db.commit()
+            except IntegrityError:  # another copy is announcing it
+                continue
         await events.publish(state.broker, "SLA_WARNING", request_id)
-    state.warned = soon
 
 
 def needs_escalation(row: HITLRequest) -> bool:
@@ -115,6 +145,9 @@ async def sweep(state):
 async def _sweep(state):
     async with state.sessions() as db:
         with tenant.system():
+            # A warning's record is no use once its deadline has passed.
+            await db.execute(delete(SlaWarning).where(SlaWarning.expires_at <= time.time()))
+            await db.commit()
             rows = (await db.scalars(
                 select(HITLRequest).where(HITLRequest.status == "PENDING"))).all()
     for row in rows:
@@ -131,4 +164,7 @@ async def _sweep(state):
                 log.exception("Could not escalate request %s", row.id)
     for org_id in {r.org_id for r in rows}:
         with tenant.use(org_id):
-            await warn(state, [r for r in rows if r.org_id == org_id])
+            try:
+                await warn(state, [r for r in rows if r.org_id == org_id])
+            except Exception:
+                log.exception("Could not send time limit warnings")

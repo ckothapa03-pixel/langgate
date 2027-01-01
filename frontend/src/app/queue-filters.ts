@@ -63,7 +63,7 @@ import { AfterViewInit, Component, DestroyRef, ElementRef, inject, input, OnChan
         <span>Time limit</span>
         <select #limit data-key="sla_status" (change)="set('sla_status', limit.value)">
           <option value="">Any</option>
-          <option value="due_soon">Due within 15 minutes</option>
+          <option value="due_soon">Due soon</option>
           <option value="breached">Passed</option>
         </select>
       </label>

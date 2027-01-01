@@ -1,3 +1,4 @@
+from test_escalation_mfa import age
 from test_api import ADMIN, client, decide, start  # noqa: F401  (client is a fixture)
 
 
@@ -15,7 +16,10 @@ def test_queue_filters(client, monkeypatch):  # noqa: F811
     assert ids(client, created_from="2000-01-01", created_to="2999-01-01") == [rid]
     assert ids(client, created_to="2000-01-01") == []
     assert ids(client, sla_status="breached") == [] == ids(client, sla_status="due_soon")
+    # Due soon is the last quarter of the limit, so a new request is not due soon yet.
     monkeypatch.setenv("SLA_MEDIUM_SECONDS", "60")
+    assert ids(client, sla_status="due_soon") == []
+    age(client, rid, 50)
     assert ids(client, sla_status="due_soon") == [rid]
     monkeypatch.setenv("SLA_MEDIUM_SECONDS", "-1")
     assert ids(client, sla_status="breached") == [rid]

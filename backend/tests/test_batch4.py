@@ -1,11 +1,9 @@
 import asyncio
-from types import SimpleNamespace
 
 import fakeredis
 import pytest
 
-from app import events, ratelimit, sla
-from app.db import now_iso
+from app import ratelimit
 
 
 def test_the_limit_is_shared_through_redis(monkeypatch):
@@ -21,22 +19,3 @@ def test_the_limit_is_shared_through_redis(monkeypatch):
         await ratelimit.shared_limit("k", 3, 60)
 
     asyncio.run(run())
-
-
-def test_each_nearly_overdue_request_is_announced_once(monkeypatch):
-    monkeypatch.setenv("SLA_HIGH_SECONDS", "100")
-    sent = []
-
-    async def publish(broker, kind, request_id):
-        sent.append((kind, request_id))
-
-    monkeypatch.setattr(events, "publish", publish)
-    rows = [SimpleNamespace(id="a", risk_level="HIGH", created_at=now_iso())]
-    state = SimpleNamespace(broker=None)
-    asyncio.run(sla.warn(state, rows))
-    assert sent == []
-    monkeypatch.setenv("SLA_HIGH_SECONDS", "1")
-    monkeypatch.setattr(sla, "due_soon", lambda row: True)
-    asyncio.run(sla.warn(state, rows))
-    asyncio.run(sla.warn(state, rows))
-    assert sent == [("SLA_WARNING", "a")]

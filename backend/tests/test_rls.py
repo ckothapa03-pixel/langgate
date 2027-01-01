@@ -20,10 +20,11 @@ postgres = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="Postgr
 def test_every_tenant_table_has_a_policy():
     import importlib
 
-    migration = importlib.import_module("app.migrations.versions.0022_row_level_security")
+    covered = {table for name in ("0022_row_level_security", "0025_sla_warnings")
+               for table in importlib.import_module(f"app.migrations.versions.{name}").TABLES}
     tenant_tables = {m.local_table.name for m in Base.registry.mappers
                      if issubclass(m.class_, Tenant)}
-    assert tenant_tables == set(migration.TABLES)
+    assert tenant_tables == covered
 
 
 def test_two_organizations_may_use_the_same_request_key(client, mail):  # noqa: F811

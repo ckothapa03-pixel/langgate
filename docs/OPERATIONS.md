@@ -79,17 +79,24 @@ An `external_id` stays tied to what was first sent with it, even if that first t
 Webhooks may arrive more than once. A `REQUEST_CREATED` alert carries `event_id`, so a receiver
 can ignore a repeat.
 
+## Time limits
+A request is "due soon" in the last quarter of its limit, at most 15 minutes. The queue filter,
+reports and the live warning use that same rule. The check runs every 30 seconds, so a limit set
+under 2 minutes can pass its warning window between two checks.
+
 ## Going back to an older version
 Older code does not start on a newer database. Downgrade the database first, while the newer image
-is still built, then switch the code. For the step added by interrupted submissions (0024 to 0023):
+is still built, then switch the code. Name the database version the older code expects: `0024` for
+the step before time limit warnings, `0023` for the step before interrupted submissions.
 
 ```
 docker compose -f deploy/docker-compose.yml stop api
-docker compose -f deploy/docker-compose.yml run --rm --no-deps api python -c "from alembic import command; from alembic.config import Config; c = Config(); c.set_main_option('script_location', 'app/migrations'); command.downgrade(c, '0023')"
+docker compose -f deploy/docker-compose.yml run --rm --no-deps api python -c "from alembic import command; from alembic.config import Config; c = Config(); c.set_main_option('script_location', 'app/migrations'); command.downgrade(c, '0024')"
 ```
 
-Requests and audit records are kept. Fingerprints and unfinished submissions are dropped, so an
-agent sending an unfinished one again is treated as new. Back up first.
+Requests and audit records are kept. Going to `0024` drops only the record of announced warnings.
+Going to `0023` also drops fingerprints and unfinished submissions, so an agent sending an
+unfinished one again is treated as new. Back up first.
 
 ## Emergency stop
 An admin turns it on from the **Agents** screen, with a reason. While it is on:
