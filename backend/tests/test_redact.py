@@ -26,7 +26,7 @@ def test_the_model_and_the_database_never_see_them(client, monkeypatch):  # noqa
 
     async def call_model(complaint):
         seen.append(complaint)
-        return json.dumps({"order_id": "CSO-7", "refund_amount": 100, "reason": "x"})
+        return json.dumps({"action": "refund", "order_id": "CSO-7", "refund_amount": 100, "reason": "x"})
 
     monkeypatch.setattr(llm, "call_model", call_model)
     r = client.post("/api/v1/workflows/warranty_refund_v1/from-complaint", headers=APPROVER,

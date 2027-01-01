@@ -17,7 +17,7 @@ def fake(answer):
 
 def test_complaint_becomes_a_pending_request(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(llm, "call_model", fake(
-        {"order_id": "CSO-555", "refund_amount": 800, "reason": "Battery failed."}))
+        {"action": "refund", "order_id": "CSO-555", "refund_amount": 800, "reason": "Battery failed."}))
     r = client.post(URL, headers=APPROVER, json={"complaint": TEXT})
     assert r.status_code == 201, r.text
     row = client.get(f"/api/v1/requests/{r.json()['request_id']}", headers=APPROVER).json()
@@ -42,9 +42,9 @@ def test_complaint_can_become_a_replacement(client, monkeypatch):  # noqa: F811
     {"action": "replacement", "order_id": "CSO-555", "part_name": "mouse", "reason": "x"},
     "[]",
     "not json",
-    {"order_id": None, "refund_amount": 800, "reason": "x"},
-    {"order_id": "CSO-999", "refund_amount": 800, "reason": "made-up order"},
-    {"order_id": "CSO-555", "refund_amount": 999999, "reason": "too large"},
+    {"action": "refund", "order_id": None, "refund_amount": 800, "reason": "x"},
+    {"action": "refund", "order_id": "CSO-999", "refund_amount": 800, "reason": "made-up order"},
+    {"action": "refund", "order_id": "CSO-555", "refund_amount": 999999, "reason": "too large"},
 ])
 def test_bad_model_output_creates_nothing(client, monkeypatch, answer):  # noqa: F811
     monkeypatch.setattr(llm, "call_model", fake(answer))

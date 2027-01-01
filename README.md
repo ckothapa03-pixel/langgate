@@ -232,7 +232,7 @@ The default is Gemini through its OpenAI-compatible API. Change `LLM_BASE_URL` a
 Without Docker, set `LLM_API_KEY` as an environment variable.
 
 ### Scoring the model
-`app/evals.py` sends 16 made-up complaints (including a prompt injection) to your model
+`app/evals.py` sends 17 made-up complaints (including a prompt injection) to your model
 and prints a score:
 ```bash
 docker compose -f deploy/docker-compose.yml exec api python -m app.evals

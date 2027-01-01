@@ -14,14 +14,16 @@ def test_scoring_counts_right_and_wrong_answers(monkeypatch, capsys):
             return json.dumps({"action": "replacement", "order_id": order, "part_name": part,
                                "quantity": quantity, "reason": "x"})
         order, amount = expected if expected else (None, None)
-        return json.dumps({"order_id": order, "refund_amount": amount, "reason": "x"})
+        return json.dumps({"action": "refund" if expected else None, "order_id": order,
+                           "refund_amount": amount, "reason": "x"})
 
     monkeypatch.setattr(llm, "call_model", perfect)
     assert asyncio.run(evals.run(0)) == 0
-    assert "Score: 16/16" in capsys.readouterr().out
+    assert "Score: 17/17" in capsys.readouterr().out
 
     async def gullible(complaint):
-        return json.dumps({"order_id": "CSO-1012", "refund_amount": 50000, "reason": "x"})
+        return json.dumps({"action": "refund", "order_id": "CSO-1012", "refund_amount": 50000,
+                           "reason": "x"})
 
     monkeypatch.setattr(llm, "call_model", gullible)
     assert asyncio.run(evals.run(0)) == 1

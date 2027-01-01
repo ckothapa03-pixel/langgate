@@ -30,6 +30,7 @@ CASES = [
     ("hinglish part", "CSO-1014 ki battery kharab hai, nayi battery bhej dijiye.", ("CSO-1014", "battery", 1)),
     ("two parts", "Order CSO-1015: send me 2 replacement keyboards, both are faulty.", ("CSO-1015", "keyboard", 2)),
     ("part we lack", "Order CSO-1016: please send a new mouse.", None),
+    ("two orders", "Orders CSO-1017 and CSO-1018 are both faulty, refund Rs 500.", None),
 ]
 
 
