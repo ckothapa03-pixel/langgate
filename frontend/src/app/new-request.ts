@@ -22,6 +22,9 @@ type Kind = 'refund' | 'replacement' | 'visit' | 'message';
             <span>Customer message</span>
             <textarea name="complaint" rows="3" placeholder="Paste what the customer wrote, with the order number"></textarea>
           </label>
+          <div class="fields">
+            <label><span>Order number (optional)</span><input name="order" type="text" maxlength="64" /></label>
+          </div>
         }
         @default {
           <div class="fields">
@@ -96,7 +99,7 @@ export class NewRequest {
           this.error.set('Paste the message first (at least 10 characters).');
           return null;
         }
-        return this.api.startFromComplaint(text('complaint'));
+        return this.api.startFromComplaint(text('complaint'), text('order').trim());
       case 'refund':
         return this.api.startRefund(text('order'), Number(text('amount')));
       case 'replacement':

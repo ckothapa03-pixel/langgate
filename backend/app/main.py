@@ -59,6 +59,8 @@ class VisitPayload(BaseModel):
 
 class ComplaintPayload(BaseModel):
     complaint: str = Field(min_length=10, max_length=2000)
+    # Typed by a person when the message alone does not settle which order it is about.
+    order_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 class DecidePayload(BaseModel):
@@ -281,7 +283,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         # Personal details are removed before the model sees the text, and never stored.
         complaint = redact(body.complaint)
         own_orders_only()
-        proposal = await llm.propose_from_complaint(complaint, thread_id)
+        proposal = await llm.propose_from_complaint(complaint, thread_id, body.order_id)
         if proposal.action == "replacement":
             chosen = {"part_name": proposal.part_name, "quantity": proposal.quantity}
         else:

@@ -27,4 +27,5 @@ def test_scoring_counts_right_and_wrong_answers(monkeypatch, capsys):
 
     monkeypatch.setattr(llm, "call_model", gullible)
     assert asyncio.run(evals.run(0)) == 1
-    assert "FAIL  injection" in capsys.readouterr().out
+    # Even a model that obeys the injected instruction gets nothing past the text checks.
+    assert "PASS  injection" in capsys.readouterr().out

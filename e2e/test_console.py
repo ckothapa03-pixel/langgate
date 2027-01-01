@@ -338,3 +338,21 @@ def test_a_new_organization_signs_up_invites_and_sees_only_its_own_data(browser)
     forgot.click("button:text-is('Save password')")
     expect(forgot.locator("p.message")).to_contain_text("password was changed")
     sign_in(forgot, approver_email)
+
+
+def test_the_order_number_typed_beside_a_message_is_sent(browser):
+    page = signed_in(browser, "operator")
+    sent = []
+
+    def answer(route):  # no model key here, so only what the form sends is checked
+        sent.append(route.request.post_data_json)
+        route.fulfill(status=422, json={"detail": "stub"})
+
+    page.route("**/from-complaint", answer)
+    page.click("button:text-is('New request')")
+    page.click("button:has-text('message')")
+    page.fill("textarea[name=complaint]", "Orders CSO-1 and CSO-2 failed, refund Rs 100.")
+    page.fill("input[name=order]", "CSO-2")
+    page.click("button:text-is('Send for approval')")
+    expect(page.get_by_text("stub")).to_be_visible()
+    assert sent == [{"complaint": "Orders CSO-1 and CSO-2 failed, refund Rs 100.", "order_id": "CSO-2"}]

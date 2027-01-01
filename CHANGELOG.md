@@ -4,6 +4,8 @@
 - AI complaint intake now refuses unclear proposals. A missing action is no longer read as a
   refund, the order number must match a whole word in the complaint, and complaints with two
   look-alike order numbers are refused. The model provider's replies are no longer logged
+- The refund amount and replacement quantity must also be stated clearly in the complaint.
+  New request has an optional Order number box for messages that do not settle which order
 - New official logo everywhere, drawn by one component, with new favicons, app icons, web manifest
   and a loading screen. Brand files are in `docs/brand`
 - Approval queue keeps the list beside the open request, with separate scrolling, Previous and

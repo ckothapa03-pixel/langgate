@@ -417,8 +417,9 @@ export class ApiService {
     });
   }
 
-  startFromComplaint(complaint: string) {
-    return this.http.post('/api/v1/workflows/warranty_refund_v1/from-complaint', { complaint });
+  startFromComplaint(complaint: string, orderId = '') {
+    return this.http.post('/api/v1/workflows/warranty_refund_v1/from-complaint',
+      { complaint, order_id: orderId || null });
   }
 
   decide(id: string, decision: Decision, key: string) {
