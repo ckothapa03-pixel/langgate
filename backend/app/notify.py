@@ -94,24 +94,39 @@ def configured() -> list[str]:
     return channels
 
 
-async def alert(sessions, event: str, row, every_level: bool = False):
-    """Store the alert, then send it in the background. It survives a restart."""
+def stage(db, event: str, row, every_level: bool = False) -> list[str]:
+    """Add the alert to the caller's transaction. Returns the channels it is for."""
     # The channels configured for the installation belong to the first organization.
     if row.org_id != tenant.DEFAULT:
-        return
+        return []
     channels = configured()
     if not channels or (row.risk_level not in ALERT_LEVELS and not every_level):
-        return
+        return []
     payload = {"event": event, "request_id": row.id, "risk_level": row.risk_level,
                "text": f"LangGate {event} [{row.risk_level}]: {row.summary}"}  # "text" suits Slack
+    if event == "REQUEST_CREATED":  # happens once per request, so receivers can ignore repeats
+        payload["event_id"] = f"{row.id}:{event}"
+    db.add_all(Notification(channel=c, payload=payload) for c in channels)
+    return channels
+
+
+def send_soon(sessions):
+    _background(send_due(sessions))
+
+
+async def alert(sessions, event: str, row, every_level: bool = False):
+    """Store the alert, then send it in the background. It survives a restart."""
+    if row.org_id != tenant.DEFAULT or not configured():
+        return
     try:
         async with sessions() as db:
-            db.add_all(Notification(channel=c, payload=payload) for c in channels)
+            if not stage(db, event, row, every_level):
+                return
             await db.commit()
     except Exception:  # an alert must never break an approval
         log.exception("Could not store an alert")
         return
-    _background(send_due(sessions))
+    send_soon(sessions)
 
 
 async def send_one(channel: str, payload: dict) -> bool:

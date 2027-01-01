@@ -67,6 +67,30 @@ on its own. An admin checks the payment or shipping service, then chooses one of
 - **Try again safely**: sends the same Idempotency-Key. Use only if your service ignores
   keys it has already handled.
 
+## Interrupted submissions
+An agent's action is reserved before it is built. If building fails, the agent can send the same
+thing again at once. After a crash the reservation is held for 60 seconds, then a retry or the
+background check finishes it. The background check stops after 5 tries (the agent's own tries count
+too), and does nothing while the emergency stop is on or the agent is stopped, disabled or expired.
+A retry by the agent still works after 5 tries.
+
+An `external_id` stays tied to what was first sent with it, even if that first try failed.
+
+Webhooks may arrive more than once. A `REQUEST_CREATED` alert carries `event_id`, so a receiver
+can ignore a repeat.
+
+## Going back to an older version
+Older code does not start on a newer database. Downgrade the database first, while the newer image
+is still built, then switch the code. For the step added by interrupted submissions (0024 to 0023):
+
+```
+docker compose -f deploy/docker-compose.yml stop api
+docker compose -f deploy/docker-compose.yml run --rm --no-deps api python -c "from alembic import command; from alembic.config import Config; c = Config(); c.set_main_option('script_location', 'app/migrations'); command.downgrade(c, '0023')"
+```
+
+Requests and audit records are kept. Fingerprints and unfinished submissions are dropped, so an
+agent sending an unfinished one again is treated as new. Back up first.
+
 ## Emergency stop
 An admin turns it on from the **Agents** screen, with a reason. While it is on:
 - nothing can be approved (rejecting still works), and no action is run or retried

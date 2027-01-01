@@ -9,6 +9,7 @@ import math
 import re
 import secrets
 import time
+import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from . import audit, events, stop, tenant
+from . import audit, events, stop, submissions, tenant
 from .auth import require
 from .db import AgentAction, AgentKey, ExecutionAttempt, HITLRequest, now_iso
 
@@ -240,8 +241,10 @@ async def submit(body: Submission, request: Request, response: Response,
     if set(body.editable_fields) - set(body.args):
         raise HTTPException(422, "editable_fields must be names from args")
     tool = f"{agent}.{body.tool_name}"
-    thread_id = f"agt_{secrets.token_hex(8)}"
-    mine = (AgentAction.agent == agent, AgentAction.external_id == body.external_id)
+    asked = submissions.fingerprint(
+        tool=tool, args=body.args, editable_fields=body.editable_fields,
+        risk_level=body.risk_level, summary=body.summary, reason=body.reason)
+    mine = submissions.mine(agent, body.external_id)
 
     async with sessions() as db:
         pending = await db.scalar(select(func.count()).select_from(HITLRequest).where(
@@ -250,38 +253,47 @@ async def submit(body: Submission, request: Request, response: Response,
         floor = await db.scalar(select(AgentKey.min_risk).where(AgentKey.name == agent))
         if known:
             row = await latest(db, known.thread_id)
+            # Rows from before migration 0024 have no fingerprint: compare what they kept.
+            if (known.fingerprint != asked if known.fingerprint else
+                    row is not None and (row.tool_name, row.proposed_args) != (tool, body.args)):
+                raise HTTPException(409, "This external_id was used for a different action")
             if row:
-                if (row.tool_name, row.proposed_args) != (tool, body.args):
-                    raise HTTPException(409, "This external_id was used for a different action")
                 response.status_code = 200
                 return {"external_id": body.external_id, "request_id": row.id, "status": row.status}
-            if time.time() - known.created_at < 60:
-                raise HTTPException(409, "This action is still being created")
-            await db.execute(delete(AgentAction).where(*mine))  # left behind by a crash
+            if not known.fingerprint:
+                if time.time() - known.created_at < submissions.LEASE:
+                    raise HTTPException(409, "This action is still being created")
+                await db.execute(delete(AgentAction).where(*mine))  # left behind before 0024
+                await db.commit()
+                known = None
         if await stop.active(sessions):
             raise HTTPException(423, stop.MESSAGE)
         if await stopped(sessions, agent):
             raise HTTPException(423, "This agent is stopped by an admin")
+
+    if known:  # accepted before but never finished: finish that one
+        lease = await submissions.claim(sessions, agent, body.external_id)
+        if not lease:
+            raise HTTPException(409, "This action is still being created")
+    else:
         if pending >= MAX_PENDING:
             raise HTTPException(429, "Too many actions are already waiting")
-        db.add(AgentAction(agent=agent, external_id=body.external_id, thread_id=thread_id,
-                           created_at=time.time()))
-        try:
-            await db.commit()
-        except IntegrityError:
-            raise HTTPException(409, "This action is still being created")
-
-    external = {"tool_name": tool, "summary": f"{agent}: {body.summary}", "args": body.args,
-                "schema": schema, "editable_fields": body.editable_fields,
-                "risk_level": max(body.risk_level, floor, key=LEVELS.index), "agent": agent, "reason": body.reason}
-    try:
-        made = await request.app.state.create_run(request, thread_id, {"external": external},
-                                                  f"agent:{agent}")
-    except Exception:
+        lease = time.time() + submissions.LEASE
+        external = {"tool_name": tool, "summary": f"{agent}: {body.summary}", "args": body.args,
+                    "schema": schema, "editable_fields": body.editable_fields,
+                    "risk_level": max(body.risk_level, floor, key=LEVELS.index), "agent": agent,
+                    "reason": body.reason}
         async with sessions() as db:
-            await db.execute(delete(AgentAction).where(*mine))
-            await db.commit()
-        raise
+            db.add(AgentAction(
+                agent=agent, external_id=body.external_id, thread_id=f"agt_{secrets.token_hex(8)}",
+                created_at=time.time(), fingerprint=asked, payload=external,
+                request_id=str(uuid.uuid4()), lease_until=lease, attempts=1))
+            try:
+                await db.commit()
+            except IntegrityError:
+                raise HTTPException(409, "This action is still being created")
+
+    made = await submissions.complete(request.app.state, agent, body.external_id, lease)
     return {"external_id": body.external_id, "request_id": made["request_id"],
             "status": made["status"]}
 

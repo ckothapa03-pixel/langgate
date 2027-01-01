@@ -10,7 +10,7 @@ import time
 
 from sqlalchemy import select, update
 
-from . import audit, events, execution, notify, sla, tenant
+from . import audit, events, execution, notify, sla, submissions, tenant
 from .db import AuditLog, ExecutionJob, HITLRequest
 
 STUCK_AFTER = float(os.getenv("STUCK_AFTER_SECONDS", "120"))
@@ -94,6 +94,7 @@ async def run(state):
             await execution.retry_due(state)
             await execution.reconcile(state)
             await sla.sweep(state)
+            await submissions.sweep(state)
             await notify.send_due(state.sessions)
         except Exception:
             log.exception("Recovery sweep failed")

@@ -1,6 +1,11 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- A failure while a request is being created no longer loses or duplicates it. The request, its
+  audit record and its alert are saved together, and an agent's interrupted submission is finished
+  by a retry or in the background. Database migration 0024
+- **Changed:** an agent that reuses an `external_id` with any different summary, reason, risk level,
+  editable fields or arguments now gets 409. Before, only the tool and arguments were compared
 - AI complaint intake now refuses unclear proposals. A missing action is no longer read as a
   refund, the order number must match a whole word in the complaint, and complaints with two
   look-alike order numbers are refused. The model provider's replies are no longer logged

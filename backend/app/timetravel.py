@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from . import audit, events, guardrails, notify, policies, telemetry
+from . import guardrails, policies, submissions, telemetry
 from .auth import require
 from .db import Claim, HITLRequest
 
@@ -105,18 +105,12 @@ async def rewind(thread_id: str, body: Rewind, request: Request,
                           checkpoint_id=snapshot.config["configurable"]["checkpoint_id"], created_by=user, **payload)
         row.assigned_role = guardrails.assigned_role(
             await policies.load(state.sessions), row.tool_name, row.proposed_args)
-        async with state.sessions() as db:
-            db.add(row)
-            await db.commit()
+        await submissions.save(
+            state, row, event_type="REWOUND", actor=user, reason=body.reason,
+            before={"checkpoint_id": body.checkpoint_id, "request_id": old.id})
     finally:
         async with state.sessions() as db:
             await db.execute(delete(Claim).where(Claim.request_id == old.id))
             await db.commit()
 
-    await audit.append(state.sessions, request_id=row.id, thread_id=thread_id,
-                       event_type="REWOUND", actor_id=user,
-                       before_state={"checkpoint_id": body.checkpoint_id, "request_id": old.id},
-                       after_state=row.proposed_args, reason=body.reason)
-    await events.publish(state.broker, "REQUEST_CREATED", row.id)
-    await notify.alert(state.sessions, "REQUEST_CREATED", row)
     return {"request_id": row.id, "status": row.status}

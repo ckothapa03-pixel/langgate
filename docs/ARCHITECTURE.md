@@ -22,7 +22,8 @@ records the decision; the agent reads it, carries the action out itself and repo
 ## One approval, start to finish
 
 1. A graph node calls `hitl_gate()`, which calls LangGraph's `interrupt()`. The checkpoint is saved.
-2. The API stores a `PENDING` request, writes `CREATED` to the audit log and tells open screens.
+2. The API saves the `PENDING` request, its `CREATED` audit record and its alert in one commit, then
+   tells open screens. An interrupted creation is finished once (`backend/app/submissions.py`).
 3. A reviewer approves, edits or rejects. The API checks role, schema and business rules.
 4. One database update moves `PENDING` to `RESUMING` if the version still matches.
 5. The decision is written to the audit log **before** the graph resumes.

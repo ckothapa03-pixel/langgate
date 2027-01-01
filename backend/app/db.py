@@ -208,6 +208,12 @@ class AgentAction(Tenant, Base):
     created_at: Mapped[float] = mapped_column(Float)
     succeeded: Mapped[bool | None] = mapped_column(Boolean, default=None)  # migration 0018
     reference: Mapped[str | None] = mapped_column(String(128), default=None)  # migration 0018
+    # Migration 0024, see submissions.py. Empty on older rows.
+    fingerprint: Mapped[str | None] = mapped_column(String(64), default=None)
+    payload: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
+    request_id: Mapped[str | None] = mapped_column(String(36), default=None)
+    lease_until: Mapped[float] = mapped_column(Float, default=0, server_default="0")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 class Account(Tenant, Base):
     __tablename__ = "users"

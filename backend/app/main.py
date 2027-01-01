@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, and_, or_, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from . import actions, audit, filters, auth, claims, events, guardrails, logs, notify, ratelimit, recovery, rls, settings, sla, sso, telemetry, timetravel
+from . import actions, audit, filters, auth, claims, events, guardrails, logs, ratelimit, recovery, rls, settings, sla, sso, submissions, telemetry, timetravel
 from . import accounts, social, llm, migrate, secretbox, tenant, users
 from . import agents, execution, orders, reports, stop
 from .redact import redact
@@ -223,47 +223,58 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             raise HTTPException(403, "Refunds, replacements and visits are not set up for your "
                                      "organization yet. Connect an agent to send actions.")
 
-    async def create_run(request: Request, thread_id: str, inputs: dict, user: str) -> dict:
+    async def create_run(state, thread_id: str, inputs: dict, user: str,
+                         request_id: str | None = None, reservation: tuple = ()) -> dict:
         if "external" not in inputs:
             own_orders_only()
             tool = ("schedule_visit" if inputs.get("visit") else
                     "send_replacement" if inputs.get("part_name") else "issue_refund")
             if order := await check_order(tool, inputs):
                 inputs = {**inputs, "order": order}
-        graph, sessions = request.app.state.graph, request.app.state.sessions
-        config = {"configurable": {"thread_id": thread_id}}
-        with telemetry.span("workflow.start", thread_id, user=user):
-            await graph.ainvoke(inputs, config)
+        graph, sessions = state.graph, state.sessions
 
-        snapshot = await graph.aget_state(config)
-        payload = snapshot.tasks[0].interrupts[0].value
-        payload.pop("gate_version")
-        row = HITLRequest(thread_id=thread_id,
-                          checkpoint_id=snapshot.config["configurable"]["checkpoint_id"],
-                          created_by=user, **payload)
-        row.assigned_role = guardrails.assigned_role(
-            await policies.load(sessions), row.tool_name, row.proposed_args)
-        async with sessions() as db:
-            db.add(row)
-            await db.commit()
-        await audit.append(sessions, request_id=row.id, thread_id=thread_id,
-                           event_type="CREATED", actor_id=user,
-                           after_state=row.proposed_args)
-        await events.publish(request.app.state.broker, "REQUEST_CREATED", row.id)
-        await notify.alert(sessions, "REQUEST_CREATED", row)
-        return {"thread_id": thread_id, "request_id": row.id, "status": row.status}
+        async def existing() -> HITLRequest | None:
+            if not request_id:
+                return None
+            async with sessions() as db:
+                return await db.scalar(select(HITLRequest).where(HITLRequest.id == request_id))
+
+        row = await existing()
+        if not row:
+            config = {"configurable": {"thread_id": thread_id}}
+            snapshot = await graph.aget_state(config)
+            # An earlier try may have reached the approval step already: use what it saved.
+            if not (snapshot.tasks and snapshot.tasks[0].interrupts):
+                with telemetry.span("workflow.start", thread_id, user=user):
+                    await graph.ainvoke(inputs, config)
+                snapshot = await graph.aget_state(config)
+            payload = dict(snapshot.tasks[0].interrupts[0].value)
+            payload.pop("gate_version")
+            row = HITLRequest(id=request_id, thread_id=thread_id,
+                              checkpoint_id=snapshot.config["configurable"]["checkpoint_id"],
+                              created_by=user, **payload)
+            row.assigned_role = guardrails.assigned_role(
+                await policies.load(sessions), row.tool_name, row.proposed_args)
+            try:
+                await submissions.save(state, row, event_type="CREATED", actor=user,
+                                       reservation=reservation)
+            except IntegrityError:  # another worker saved it first
+                row = await existing()
+                if not row:
+                    raise
+        return {"thread_id": row.thread_id, "request_id": row.id, "status": row.status}
 
     app.state.create_run = create_run
 
     @app.post("/api/v1/workflows/warranty_refund_v1/runs", status_code=201)
     async def start_run(body: RunPayload, request: Request,
                         user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
-        return await create_run(request, new_thread_id(), body.model_dump(), user)
+        return await create_run(request.app.state, new_thread_id(), body.model_dump(), user)
 
     @app.post("/api/v1/workflows/warranty_replacement_v1/runs", status_code=201)
     async def start_replacement(body: ReplacementPayload, request: Request,
                                 user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN"))):
-        return await create_run(request, new_thread_id(), body.model_dump(), user)
+        return await create_run(request.app.state, new_thread_id(), body.model_dump(), user)
 
     @app.post("/api/v1/workflows/service_visit_v1/runs", status_code=201)
     async def start_visit(body: VisitPayload, request: Request,
@@ -271,7 +282,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         visit = {"order_id": body.order_id, "visit_date": body.visit_date.isoformat(),
                  "contact": {"name": body.contact_name, "email": body.contact_email},
                  "parts": body.parts, "onsite": True}
-        return await create_run(request, new_thread_id(),
+        return await create_run(request.app.state, new_thread_id(),
                                 {"order_id": body.order_id, "visit": visit}, user)
 
     @app.post("/api/v1/workflows/warranty_refund_v1/from-complaint", status_code=201)
@@ -288,7 +299,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             chosen = {"part_name": proposal.part_name, "quantity": proposal.quantity}
         else:
             chosen = {"proposed_amount": proposal.refund_amount}
-        return await create_run(request, thread_id, {
+        return await create_run(request.app.state, thread_id, {
             "order_id": proposal.order_id, **chosen,
             "complaint": complaint, "ai_reason": proposal.reason}, user)
 
