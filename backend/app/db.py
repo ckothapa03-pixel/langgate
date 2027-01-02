@@ -97,7 +97,7 @@ class ExecutionAttempt(Tenant, Base):
         String(36), ForeignKey("hitl_requests.id", name="fk_execution_attempts_request"), index=True)
     started_at: Mapped[str] = mapped_column(String(40), default=now_iso)
     finished_at: Mapped[str | None] = mapped_column(String(40), default=None)
-    outcome: Mapped[str | None] = mapped_column(String(24), default=None)  # DONE, NOT_DONE, UNKNOWN
+    outcome: Mapped[str | None] = mapped_column(String(24), default=None)  # DONE, SIMULATED, NOT_DONE, UNKNOWN, EXHAUSTED
     note: Mapped[str] = mapped_column(Text, default="")
 
 

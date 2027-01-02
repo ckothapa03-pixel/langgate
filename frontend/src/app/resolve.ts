@@ -9,7 +9,9 @@ import { ApiService, HitlRequest } from './api.service';
     <p class="alert">
       {{ waiting()
         ? 'The action service could not be reached, so nothing was sent. It will be tried again.'
-        : 'The outcome is unknown. Check the payment or shipping service before choosing.' }}
+        : request().execution_status === 'DEAD_LETTER'
+          ? 'LangGate gave up: the action service could not be reached, so nothing was sent.'
+          : 'The outcome is unknown. Check the payment or shipping service before choosing.' }}
     </p>
     <label>
       <span>{{ waiting() ? 'Why call it off' : 'What you checked' }}</span>

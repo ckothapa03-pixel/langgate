@@ -403,7 +403,7 @@ export class App {
   );
 
   alertText(r: HitlRequest) {
-    if (r.status === 'UNKNOWN') return 'Outcome not confirmed';
+    if (r.status === 'UNKNOWN') return r.execution_status === 'DEAD_LETTER' ? 'Gave up: nothing was sent' : 'Outcome not confirmed';
     return r.escalated_at ? 'Escalated: still waiting' : 'Critical risk';
   }
 

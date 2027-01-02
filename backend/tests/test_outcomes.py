@@ -131,3 +131,34 @@ def test_retry_eligibility_is_stated_for_every_outcome(client, monkeypatch):  # 
 
     database(client, drop)
     assert get(client, waiting)["retry"]["by"] == "none"
+
+
+def attempts(client, rid):  # noqa: F811
+    return [t["outcome"] for t in client.get(f"/api/v1/requests/{rid}/attempts", headers=ADMIN).json()]
+
+
+def test_a_simulated_attempt_is_not_listed_as_done(client):  # noqa: F811
+    rid = start(client)
+    decide(client, rid, "APPROVE")
+    assert attempts(client, rid) == ["SIMULATED"]
+
+
+def test_giving_up_is_not_listed_as_unknown(client, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("EXEC_MAX_ATTEMPTS", "1")
+    refused(monkeypatch, actions.ActionUnreachable("no connection"))
+    rid = start(client)
+    decide(client, rid, "APPROVE")
+    assert attempts(client, rid) == ["EXHAUSTED"]
+    graph = client.get(f"/api/v1/requests/{rid}/graph", headers=ADMIN).json()
+    assert "Not run" in str(graph["nodes"][-1])
+
+
+def test_an_admin_settled_action_is_never_offered_whatever_its_status_says(client):  # noqa: F811
+    mine, rid = approved_agent_action(client)
+
+    async def leftover(db):
+        row = await db.scalar(select(HITLRequest).where(HITLRequest.id == rid))
+        row.outcome_source = "admin"  # with the old "waiting for agent" status still on it
+
+    database(client, leftover)
+    assert seen(client, mine)["may_execute"] is False and seen(client, mine)["args"] is None

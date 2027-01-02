@@ -11,6 +11,9 @@
   returning `args` once an outcome is recorded, so a completed action is not sent again. An agent
   cannot report on an action an admin has already settled (409)
 - Each request says who may try it again (`retry`)
+- An agent action an admin had already confirmed is no longer offered to the agent after an
+  upgrade. Simulated attempts are listed as Simulated, and given-up ones as gave up instead of
+  not confirmed. Database migration 0027
 - **Changed:** "due soon" now means one thing everywhere: the last quarter of the time limit, at
   most 15 minutes. The queue filter used a flat 15 minutes, so a CRITICAL request now shows as due
   soon for its last 3 minutes 45 seconds

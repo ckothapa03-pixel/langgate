@@ -24,3 +24,8 @@ export function executionLabel(status: string, source?: string | null): string {
   };
   return labels[status] ?? status;
 }
+
+// The API keeps UNKNOWN for a given-up request; nothing was sent, so do not call it unknown.
+export function shownStatus(r: { status: string; execution_status: string }): string {
+  return r.status === 'UNKNOWN' && r.execution_status === 'DEAD_LETTER' ? 'GAVE UP' : r.status;
+}

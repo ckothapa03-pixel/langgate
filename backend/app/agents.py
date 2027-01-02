@@ -316,7 +316,7 @@ async def status(external_id: str, request: Request, agent: str = Depends(agent_
                      or await stopped(request.app.state.sessions, agent)):
         approved, state = False, "STOPPED"  # the SDK keeps waiting until the stop is lifted
     # Once an outcome is recorded, by anyone, the action must not be carried out again.
-    may_execute = (approved and not action.reported
+    may_execute = (approved and not action.reported and row.outcome_source is None
                    and row.execution_status not in ("DONE", "FAILED", "UNKNOWN"))
     return {"external_id": external_id, "request_id": row.id, "status": state,
             "execution_status": row.execution_status, "outcome_source": row.outcome_source,

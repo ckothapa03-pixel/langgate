@@ -69,7 +69,8 @@ Approved is not the same as done. The action column says what is known:
 | Done, source not recorded | Finished before this was recorded | Yes |
 | Approved, waiting for the agent | The agent has not reported yet | No |
 | Simulated: nothing was sent | No `ACTION_URL` was set | No |
-| Not confirmed / Gave up | A person has to settle it | No |
+| Not confirmed | It may or may not have happened. A person has to check | No |
+| Gave up | Nothing was sent after every try. A person has to decide | No |
 
 Set `ACTION_URL` before using LangGate for real actions. Without it every built-in action is
 simulated. A reference is what the sender typed or returned; LangGate does not verify it.

@@ -2,6 +2,7 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, output, signal, untracked } from '@angular/core';
+import { shownStatus } from './execution-state';
 import { Agent, ApiService, AuditEvent, EmergencyStop, HitlRequest } from './api.service';
 import { Heading, Menu, MenuItem, Nav } from './nav';
 import { ask } from './ui/confirm';
@@ -62,7 +63,7 @@ const WEEK = 7 * 86400 * 1000;
               <thead><tr><th>Sent</th><th>Action</th><th>Risk</th><th>Status</th></tr></thead>
               <tbody>
                 @for (r of sent(); track r.id) {
-                  <tr><td>{{ r.created_at | date: 'd MMM, HH:mm' }}</td><td><a [href]="'#/queue/' + r.id">{{ r.summary }}</a></td><td>{{ r.risk_level }}</td><td>{{ r.status }}</td></tr>
+                  <tr><td>{{ r.created_at | date: 'd MMM, HH:mm' }}</td><td><a [href]="'#/queue/' + r.id">{{ r.summary }}</a></td><td>{{ r.risk_level }}</td><td>{{ statusText(r) }}</td></tr>
                 } @empty {
                   <tr><td colspan="4">This agent has not sent anything.</td></tr>
                 }
@@ -200,6 +201,7 @@ const WEEK = 7 * 86400 * 1000;
   `,
 })
 export class Agents {
+  readonly statusText = shownStatus;
   private api = inject(ApiService);
   readonly nav = inject(Nav);
   readonly items = ITEMS;

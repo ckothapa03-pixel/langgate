@@ -233,6 +233,7 @@ export class Review implements OnInit {
       RESUMING: 'Approved, not carried out yet', APPROVED: 'Approved', EDITED: 'Approved with changes',
       REJECTED: 'Rejected', EXPIRED: 'Expired', FAILED: 'Failed', UNKNOWN: 'Not confirmed',
     };
+    if (this.request().execution_status === 'DEAD_LETTER') return 'Approved, gave up';
     return names[this.request().status] ?? this.request().status;
   }
 
@@ -256,7 +257,10 @@ export class Review implements OnInit {
   }
 
   outcome(value: string | null) {
-    return value === 'DONE' ? 'Done' : value === 'NOT_DONE' ? 'Not done' : value === 'UNKNOWN' ? 'Not confirmed' : 'Running';
+    const names: Record<string, string> = {
+      DONE: 'Done', SIMULATED: 'Simulated', NOT_DONE: 'Not done', UNKNOWN: 'Not confirmed', EXHAUSTED: 'Not sent, gave up',
+    };
+    return value ? (names[value] ?? value) : 'Running';
   }
 
   open() {

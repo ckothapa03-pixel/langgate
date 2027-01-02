@@ -55,6 +55,15 @@ def execution_status(row: HITLRequest, decision: str, status: str,
     return "SIMULATED" if source == "simulated" else "DONE"
 
 
+def attempt_outcome(status: str, source: str | None, nothing_sent: bool) -> str:
+    """One try, as it is listed. A simulated one did nothing; a given-up one is not a mystery."""
+    if status == "FAILED":
+        return "NOT_DONE"
+    if status == "UNKNOWN":
+        return "EXHAUSTED" if nothing_sent else "UNKNOWN"
+    return "SIMULATED" if source == "simulated" else "DONE"
+
+
 def evidence(values: dict) -> str | None:
     """What a finished workflow says about its own action."""
     return values.get("outcome_source")
@@ -156,7 +165,7 @@ async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
             update(ExecutionAttempt)
             .where(ExecutionAttempt.request_id == row.id, ExecutionAttempt.finished_at.is_(None))
             .values(finished_at=now_iso(), note=note or "",
-                    outcome={"FAILED": "NOT_DONE", "UNKNOWN": "UNKNOWN"}.get(status, "DONE")))
+                    outcome=attempt_outcome(status, source, nothing_sent)))
         if status == "UNKNOWN" and not nothing_sent:
             await db.execute(update(ExecutionJob).where(ExecutionJob.request_id == row.id)
                              .values(uncertain=True))

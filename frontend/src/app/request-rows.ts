@@ -1,7 +1,7 @@
 // Requests as a table: what, who asked, how risky, how long it has waited.
 import { Component, input, output } from '@angular/core';
 import { HitlRequest } from './api.service';
-import { executionLabel } from './execution-state';
+import { executionLabel, shownStatus } from './execution-state';
 import { actionIcon, Icon } from './ui/icon';
 
 export function askedBy(r: HitlRequest): string {
@@ -26,11 +26,11 @@ export function ago(iso: string, now: number): string {
             <span class="what"><b>{{ r.summary }}</b><small>{{ by(r) }}</small></span>
             <span class="state">
               @if (done()) {
-                <span class="status" [class]="'status ' + r.status">{{ r.status.toLowerCase() }}</span>
+                <span class="status" [class]="'status ' + r.status">{{ shown(r).toLowerCase() }}</span>
               } @else {
                 <span class="risk" [class]="'risk ' + r.risk_level">{{ r.risk_level.toLowerCase() }}</span>
                 @if (note()) {
-                  <small>{{ note() }}</small>
+                  <small>{{ r.execution_status === 'DEAD_LETTER' ? 'Gave up: nothing was sent' : note() }}</small>
                 } @else {
                   <small>{{ age(r.created_at, now()) }}</small>
                   @if (r.escalated_at) {
@@ -60,12 +60,12 @@ export function ago(iso: string, now: number): string {
             </span>
             <span class="when">
               @if (done()) {
-                <span class="status" [class]="'status ' + r.status">{{ r.status }}</span>
+                <span class="status" [class]="'status ' + r.status">{{ shown(r) }}</span>
                 @if (r.status === 'APPROVED' || r.status === 'EDITED') {
                   <small>{{ state(r.execution_status, r.outcome_source) }}</small>
                 }
               } @else if (note()) {
-                <small>{{ note() }}</small>
+                <small>{{ r.execution_status === 'DEAD_LETTER' ? 'Gave up: nothing was sent' : note() }}</small>
               } @else {
                 <span>{{ age(r.created_at, now()) }}</span>
                 <small>{{ left()(r) }}</small>
@@ -101,4 +101,5 @@ export class RequestRows {
   readonly age = ago;
   readonly icon = actionIcon;
   readonly state = executionLabel;
+  readonly shown = shownStatus;
 }
