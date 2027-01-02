@@ -18,10 +18,11 @@ SOURCES = (("service", ("RECONCILED",)), ("agent", ("AGENT_EXECUTED", "AGENT_FAI
 
 def upgrade():
     op.add_column("hitl_requests", sa.Column("outcome_source", sa.String(16), nullable=True))
+    requests = sa.table("hitl_requests", sa.column("id"), sa.column("outcome_source"))
+    audit = sa.table("audit_logs", sa.column("request_id"), sa.column("event_type"))
     for source, events in SOURCES:
-        listed = ", ".join(f"'{event}'" for event in events)
-        op.execute(f"UPDATE hitl_requests SET outcome_source = '{source}' WHERE id IN "
-                   f"(SELECT request_id FROM audit_logs WHERE event_type IN ({listed}))")
+        found = sa.select(audit.c.request_id).where(audit.c.event_type.in_(events))
+        op.execute(requests.update().where(requests.c.id.in_(found)).values(outcome_source=source))
 
 
 def downgrade():
