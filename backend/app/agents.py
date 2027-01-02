@@ -111,12 +111,22 @@ async def record(request: Request, event: str, admin: str, name: str):
                        event_type=event, actor_id=admin)
 
 
+def effective_state(agent: AgentKey) -> str:
+    """What happens if this key is used now, in the order the server refuses it."""
+    if not agent.active:
+        return "disabled"
+    if agent.expires_at is not None and agent.expires_at <= time.time():
+        return "expired"
+    return "stopped" if agent.stopped else "active"
+
+
 @router.get("/agents")
 async def list_agents(request: Request, admin: str = Depends(require("ADMIN"))):
     async with request.app.state.sessions() as db:
         return [{"name": a.name, "active": a.active, "created_by": a.created_by,
                  "created_at": a.created_at, "min_risk": a.min_risk,
-                 "expires_at": a.expires_at, "tools": a.tools or [], "stopped": a.stopped}
+                 "expires_at": a.expires_at, "tools": a.tools or [], "stopped": a.stopped,
+                 "state": effective_state(a)}
                 for a in await db.scalars(select(AgentKey).order_by(AgentKey.name))]
 
 

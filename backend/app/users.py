@@ -56,6 +56,13 @@ async def record(request: Request, event: str, actor: str, username: str, after:
                        event_type=event, actor_id=actor, after_state=after)
 
 
+@router.get("/password-rules")
+async def password_rules(admin: str = Depends(require("ADMIN"))):
+    """What the Team screen must ask for, so its hints match what the server accepts."""
+    return {"min_length": settings.MIN_PASSWORD if settings.production() else 8,
+            "email_required": not tenant.is_default()}
+
+
 @router.get("")
 async def list_users(request: Request, admin: str = Depends(require("ADMIN"))):
     async with request.app.state.sessions() as db:

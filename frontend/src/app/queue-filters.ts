@@ -18,6 +18,7 @@ import { AfterViewInit, Component, DestroyRef, ElementRef, inject, input, OnChan
       <span>Risk</span>
       <select #risk data-key="risk_level" (change)="set('risk_level', risk.value)">
         <option value="">All</option>
+        <option value="HIGH,CRITICAL">High and critical</option>
         <option>CRITICAL</option>
         <option>HIGH</option>
         <option>MEDIUM</option>
@@ -59,6 +60,8 @@ import { AfterViewInit, Component, DestroyRef, ElementRef, inject, input, OnChan
           <option value="FAILED">Failed</option>
           <option value="SIMULATED">Simulated</option>
           <option value="WAITING_FOR_AGENT">Waiting for the agent</option>
+          <option value="UNKNOWN">Not confirmed</option>
+          <option value="DEAD_LETTER">Gave up</option>
         </select>
       </label>
       <label>

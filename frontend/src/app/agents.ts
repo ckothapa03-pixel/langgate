@@ -256,21 +256,13 @@ export class Agents {
     const put = (key: 'waiting' | 'total', value: string | null) =>
       this.usage.update((all) => ({ ...all, [name]: { ...(all[name] ?? { waiting: 0, total: 0 }), [key]: Number(value ?? 0) } }));
     this.api.list('open', 1, by).subscribe({ next: (r) => put('waiting', r.headers.get('X-Total-Count')), error: (e) => this.fail(e) });
-    this.api.list('decided', 1, by).subscribe({
-      next: (d) =>
-        this.api.list('open', 1, by).subscribe((o) => put('total', String(Number(d.headers.get('X-Total-Count') ?? 0) + Number(o.headers.get('X-Total-Count') ?? 0)))),
-      error: (e) => this.fail(e),
-    });
+    this.api.list('', 1, by).subscribe({ next: (r) => put('total', r.headers.get('X-Total-Count')), error: (e) => this.fail(e) });
   }
 
   pick(name: string) {
     this.chosen.set(name);
     if (!name) return;
-    this.api.list('open', 50, { created_by: `agent:${name}` }).subscribe((open) =>
-      this.api.list('decided', 50, { created_by: `agent:${name}` }).subscribe((done) =>
-        this.sent.set([...(open.body ?? []), ...(done.body ?? [])]),
-      ),
-    );
+    this.api.list('', 50, { created_by: `agent:${name}` }).subscribe((r) => this.sent.set(r.body ?? []));
   }
 
   choose(name: string) {
@@ -354,7 +346,7 @@ export class Agents {
   }
 
   state(agent: Agent) {
-    return agent.stopped ? 'Stopped' : agent.active ? 'Active' : 'Disabled';
+    return { active: 'Active', disabled: 'Disabled', expired: 'Key expired', stopped: 'Stopped' }[agent.state];
   }
 
   expiring(agent: Agent) {

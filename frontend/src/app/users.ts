@@ -160,7 +160,7 @@ const PAGE = 25;
         @case ('add') {
           <form class="slab narrow" (submit)="add($event, name.value, secret.value, newRole.value)">
             <label><span>Username</span><input #name type="text" aria-label="New username" autocomplete="off" /></label>
-            <label><span>First password</span><input #secret type="password" aria-label="New user's password" placeholder="8 or more characters" autocomplete="new-password" /></label>
+            <label><span>First password</span><input #secret type="password" aria-label="New user's password" [placeholder]="rules().min_length + ' or more characters'" autocomplete="new-password" /></label>
             <label><span>Role</span>
               <select #newRole aria-label="New user's role">
                 @for (option of roles; track option) {
@@ -190,6 +190,7 @@ const PAGE = 25;
   `,
 })
 export class Users {
+  readonly rules = signal({ min_length: 12, email_required: false }); // the stricter rule until the server says
   private api = inject(ApiService);
   private auth = inject(AuthService);
   private nav = inject(Nav);
@@ -220,6 +221,7 @@ export class Users {
   readonly selected = computed(() => this.users().find((u) => u.username === this.member()));
 
   constructor() {
+    this.api.passwordRules().subscribe({ next: (r) => this.rules.set(r), error: () => {} });
     effect(() => {
       const screen = this.screen();
       untracked(() => {
@@ -338,7 +340,7 @@ export class Users {
   private failed(error: HttpErrorResponse) {
     this.error.set(
       error.status === 422 && typeof error.error?.detail !== 'string'
-        ? 'Use 3 to 32 lowercase letters or numbers, and a password of 8+ characters.'
+        ? `Use ${this.rules().email_required ? 'an email address' : 'at least 3 lowercase letters or numbers'} for the name, and a password of ${this.rules().min_length} or more characters.`
         : (error.error?.detail ?? 'Could not reach the server.'),
     );
   }

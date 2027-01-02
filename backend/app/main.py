@@ -315,7 +315,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/v1/requests")
     async def list_requests(request: Request, response: Response, status: str | None = None,
                             risk_level: str | None = None,
-                            state: Literal["open", "decided"] | None = None,
+                            state: Literal["open", "decided", "investigate", "closed"] | None = None,
                             before: str | None = None, limit: int = 50,
                             q: str | None = None,
                             sort: Literal["newest", "oldest"] = "newest",
@@ -346,10 +346,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         if status:
             query = query.where(HITLRequest.status == status)
         if state:
-            unfinished = HITLRequest.status.in_(("PENDING", "RESUMING"))
-            query = query.where(unfinished if state == "open" else ~unfinished)
-        if risk_level:
-            query = query.where(HITLRequest.risk_level == risk_level)
+            query = query.where(filters.queue(state))
+        if risk_level:  # one level, or several separated by commas
+            query = query.where(HITLRequest.risk_level.in_(risk_level.split(",")))
         if execution_status:
             query = query.where(HITLRequest.execution_status == execution_status)
         if created_by:
@@ -375,6 +374,20 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             return [{**with_deadline(r), "retry": execution.retry_info(r, r.id in jobs),
                      "claimed_by": c.claimed_by if (c := active.get(r.id)) else None,
                      "claim_expires_at": c.expires_at if c else None} for r in rows]
+
+    @app.get("/api/v1/queue-summary")
+    async def queue_summary(request: Request,
+                            user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
+        """Totals for the whole queue, however many rows a screen has loaded."""
+        counts = {"pending": [HITLRequest.status == "PENDING"],
+                  "high_risk_pending": [HITLRequest.status == "PENDING",
+                                        HITLRequest.risk_level.in_(("HIGH", "CRITICAL"))],
+                  "needs_checking": [filters.queue("investigate")],
+                  "closed": [filters.queue("closed")],
+                  "all": []}
+        async with request.app.state.sessions() as db:
+            return {name: await db.scalar(select(func.count()).select_from(HITLRequest).where(*where))
+                    for name, where in counts.items()}
 
     @app.get("/api/v1/requests/{request_id}")
     async def get_request(request_id: str, request: Request,

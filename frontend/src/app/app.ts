@@ -5,7 +5,7 @@ import { EMPTY, expand, forkJoin, reduce } from 'rxjs';
 import { Agents } from './agents';
 import { Nav } from './nav';
 import { Settings } from './settings';
-import { ApiService, EmergencyStop, HitlRequest } from './api.service';
+import { ApiService, EmergencyStop, HitlRequest, QueueSummary } from './api.service';
 import { AuditLog } from './audit-log';
 import { AuthService } from './auth.service';
 import { EventsService } from './events.service';
@@ -26,7 +26,16 @@ import { Review } from './review';
 import { Users } from './users';
 
 type View = 'overview' | 'queue' | 'audit' | 'team' | 'policies' | 'settings' | 'security' | 'agents' | 'reports';
-type Tab = 'open' | 'decided';
+type Tab = 'open' | 'attention' | 'decided' | 'all';
+const TABS: Tab[] = ['open', 'attention', 'decided', 'all'];
+const STATE = { open: 'open', attention: 'investigate', decided: 'closed', all: '' } as const;
+const PAGE = { open: 200, attention: 200, decided: 50, all: 50 };
+const NONE: Record<Tab, boolean> = { open: false, attention: false, decided: false, all: false };
+
+function tabOf(r: HitlRequest): Tab {
+  if (r.status === 'PENDING' || r.status === 'RESUMING') return 'open';
+  return r.status === 'UNKNOWN' ? 'attention' : 'decided';
+}
 
 @Component({
   selector: 'app-root',
@@ -48,8 +57,8 @@ type Tab = 'open' | 'decided';
           @for (item of menuItems(); track item.id) {
             <button [class.on]="view() === item.id" [class.apart]="item.apart" [attr.aria-current]="view() === item.id ? 'page' : null" (click)="show(item.id)">
               <app-icon [name]="item.icon" /><span>{{ item.name }}</span>
-              @if (item.id === 'queue' && pending().length) {
-                <em class="count">{{ pending().length }}{{ morePending() ? '+' : '' }}</em>
+              @if (item.id === 'queue' && summary()?.pending) {
+                <em class="count">{{ summary()?.pending }}</em>
               }
             </button>
           }
@@ -138,16 +147,16 @@ type Tab = 'open' | 'decided';
         } @else if (view() === 'agents') {
           <app-agents (stopChanged)="refresh()" />
         } @else if (view() === 'overview') {
-          <app-overview [pending]="pending()" [recent]="decided()" [total]="openCount()" [now]="now()" [left]="left" [claimer]="claimedBy" [stop]="stop()" (openRequest)="openRequest($event)" (drill)="drill($event.tab, $event.filters)" />
+          <app-overview [pending]="pending()" [recent]="decided()" [total]="summary()?.pending ?? 0" [now]="now()" [left]="left" [claimer]="claimedBy" [stop]="stop()" (openRequest)="openRequest($event)" (drill)="drill($event.tab, $event.filters)" />
         } @else {
           <div class="queue" [class.has]="openId() || creating()" [class.expanded]="expanded()">
             <header class="bar qhead">
               <div>
                 <h1>Approval queue</h1>
                 <p>
-                  <b class="num">{{ openCount() }}</b> pending,
-                  <b class="num stop">{{ urgent() }}</b> of them high risk,
-                  <b class="num amber">{{ unknown().length }}</b> to check
+                  <b class="num">{{ summary()?.pending ?? 0 }}</b> pending,
+                  <b class="num stop">{{ summary()?.high_risk_pending ?? 0 }}</b> of them high risk,
+                  <b class="num amber">{{ summary()?.needs_checking ?? 0 }}</b> to check
                 </p>
               </div>
               @if (auth.canStart() && organization()?.built_in_workflows) {
@@ -160,31 +169,34 @@ type Tab = 'open' | 'decided';
               <aside class="qlist" aria-label="Requests">
                 <app-queue-filters [current]="filters()" (changed)="applyFilters($event)" />
                 <div class="tabs">
-                  <button [class.on]="tab() === 'open'" [attr.aria-pressed]="tab() === 'open'" (click)="tab.set('open')">Pending <em>{{ openCount() }}</em></button>
-                  <button [class.on]="tab() === 'decided'" [attr.aria-pressed]="tab() === 'decided'" (click)="tab.set('decided')">Recently decided <em>{{ decidedTotal() }}</em></button>
+                  <button [class.on]="tab() === 'open'" [attr.aria-pressed]="tab() === 'open'" (click)="tab.set('open')">Pending <em>{{ total('open') }}</em></button>
+                  <button [class.on]="tab() === 'attention'" [attr.aria-pressed]="tab() === 'attention'" (click)="tab.set('attention')">Needs checking <em>{{ total('attention') }}</em></button>
+                  <button [class.on]="tab() === 'decided'" [attr.aria-pressed]="tab() === 'decided'" (click)="tab.set('decided')">Recently decided <em>{{ total('decided') }}</em></button>
+                  <button [class.on]="tab() === 'all'" [attr.aria-pressed]="tab() === 'all'" (click)="tab.set('all')">All <em>{{ total('all') }}</em></button>
                   @if (filtered()) {
                     <button class="link" (click)="clearFilters()">Clear filters</button>
                   }
                 </div>
                 <div class="scroller" #rowsBox (scroll)="remember(rowsBox.scrollTop)">
                   @if (tab() === 'open') {
-                    @if (unknown().length) {
-                      <h2>Needs checking</h2>
-                      <app-rows [compact]="true" [rows]="unknown()" [selected]="openId()" note="Outcome not confirmed" (open)="openRequest($event)" />
-                    }
                     @if (retrying().length) {
                       <h2>Waiting to retry</h2>
                       <app-rows [compact]="true" [rows]="retrying()" [selected]="openId()" note="Will be tried again" (open)="openRequest($event)" />
                     }
+                    @if (carrying().length) {
+                      <h2>Being carried out</h2>
+                      <app-rows [compact]="true" [rows]="carrying()" [selected]="openId()" note="Approved, not finished yet" (open)="openRequest($event)" />
+                    }
                     <app-rows [compact]="true" [rows]="pending()" [selected]="openId()" [now]="now()" [claimer]="claimedBy" [empty]="filtered() ? 'No waiting request matches.' : 'Nothing is waiting.'" (open)="openRequest($event)" />
-                    @if (morePending()) {
-                      <button (click)="showMorePending()">Show more pending</button>
-                    }
-                  } @else {
+                  } @else if (tab() === 'attention') {
+                    <app-rows [compact]="true" [rows]="unknown()" [selected]="openId()" note="Outcome not confirmed" [empty]="filtered() ? 'Nothing to check matches.' : 'Nothing needs checking.'" (open)="openRequest($event)" />
+                  } @else if (tab() === 'decided') {
                     <app-rows [compact]="true" [rows]="decided()" [done]="true" [selected]="openId()" [empty]="filtered() ? 'No decided request matches.' : 'No decisions yet.'" (open)="openRequest($event)" />
-                    @if (moreDecided()) {
-                      <button (click)="showMore()">Show more</button>
-                    }
+                  } @else {
+                    <app-rows [compact]="true" [rows]="everything()" [done]="true" [selected]="openId()" [empty]="filtered() ? 'No request matches.' : 'No requests yet.'" (open)="openRequest($event)" />
+                  }
+                  @if (hasMore(tab())) {
+                    <button (click)="showMore(tab())">Show more</button>
                   }
                 </div>
               </aside>
@@ -198,7 +210,7 @@ type Tab = 'open' | 'decided';
                     <span class="id">Request #{{ openId().slice(0, 8) }}</span>
                     <span class="steps">
                       <button [disabled]="position() <= 0" (click)="step(-1)">‹ Previous</button>
-                      <span aria-live="polite">{{ position() < 0 ? '–' : position() + 1 }} of {{ rows().length }}{{ (tab() === 'open' ? morePending() : moreDecided()) ? '+' : '' }}</span>
+                      <span aria-live="polite">{{ position() < 0 ? '–' : position() + 1 }} of {{ rows().length }}{{ hasMore(tab()) ? '+' : '' }}</span>
                       <button [disabled]="position() < 0 || position() + 1 >= rows().length" (click)="step(1)">Next ›</button>
                       <button class="expand" [attr.aria-pressed]="expanded()" (click)="expanded.set(!expanded())">{{ expanded() ? 'Restore' : 'Expand' }}</button>
                     </span>
@@ -265,30 +277,34 @@ export class App {
   readonly nav = inject(Nav);
   readonly auth = inject(AuthService);
 
-  private readonly all = signal<HitlRequest[]>([]);
+  // One list for each queue, filtered and counted by the server.
+  private readonly lists = signal<Record<Tab, HitlRequest[]>>({ open: [], attention: [], decided: [], all: [] });
+  private readonly totals = signal<Record<Tab, number>>({ open: 0, attention: 0, decided: 0, all: 0 });
+  private readonly more = signal<Record<Tab, boolean>>(NONE);
+  private pagesWanted: Record<Tab, number> = { open: 1, attention: 1, decided: 1, all: 1 };
+  readonly summary = signal<QueueSummary | null>(null);
+  private readonly known = computed(() => {
+    const { open, attention, decided, all } = this.lists();
+    return [...new Map([...all, ...decided, ...attention, ...open].map((r) => [r.id, r])).values()];
+  });
   readonly retrying = computed(() =>
-    this.all().filter((r) => r.status === 'RESUMING' && r.execution_status === 'RETRY_SCHEDULED'),
+    this.lists().open.filter((r) => r.status === 'RESUMING' && r.execution_status === 'RETRY_SCHEDULED'),
   );
-  readonly pending = computed(() => this.all().filter((r) => r.status === 'PENDING'));
-  readonly decided = computed(() =>
-    this.all().filter((r) => !['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status)),
+  readonly carrying = computed(() =>
+    this.lists().open.filter((r) => r.status === 'RESUMING' && r.execution_status !== 'RETRY_SCHEDULED'),
   );
-  readonly unknown = signal<HitlRequest[]>([]);
+  readonly pending = computed(() => this.lists().open.filter((r) => r.status === 'PENDING'));
+  readonly unknown = computed(() => this.lists().attention);
+  readonly decided = computed(() => this.lists().decided);
+  readonly everything = computed(() => this.lists().all);
   readonly stop = signal<EmergencyStop | null>(null);
   readonly actionState = executionLabel;
   readonly creating = signal(false);
   readonly organization = signal<{ name: string; workspace: string | null; full_name: string | null; built_in_workflows: boolean } | null>(null);
-  readonly urgent = computed(
-    () => this.pending().filter((r) => ['HIGH', 'CRITICAL'].includes(r.risk_level)).length,
-  );
   readonly filters = signal<Record<string, string>>({});
   readonly filtered = computed(() =>
     Object.entries(this.filters()).some(([key, value]) => key !== 'sort' && value),
   );
-  readonly morePending = signal(false);
-  readonly moreDecided = signal(false);
-  private decidedLimit = 30;
-  private pendingPages = 1; // pages of 200
   private latest = 0; // so a slow, older answer never replaces a newer one
   readonly selected = signal<HitlRequest | null>(null);
   readonly message = signal('');
@@ -305,17 +321,16 @@ export class App {
   readonly missing = signal(false);
   readonly menu = signal<{ top: number | null; bottom: number | null; left: number } | null>(null);
   readonly stoppedAgents = signal<string[]>([]);
-  private readonly openTotal = signal(0);
-  readonly decidedTotal = signal(0);
-  readonly openCount = computed(() => (this.morePending() ? this.openTotal() : this.pending().length));
+  readonly total = (tab: Tab) => this.totals()[tab];
+  readonly hasMore = (tab: Tab) => this.more()[tab];
   readonly rows = computed(() =>
-    this.tab() === 'open' ? [...this.unknown(), ...this.retrying(), ...this.pending()] : this.decided(),
+    this.tab() === 'open' ? [...this.retrying(), ...this.carrying(), ...this.pending()] : this.lists()[this.tab()],
   );
   readonly position = computed(() => this.rows().findIndex((r) => r.id === this.openId()));
   private readonly who = viewChild<ElementRef<HTMLElement>>('who');
   private readonly rowsBox = viewChild<ElementRef<HTMLElement>>('rowsBox');
   private readonly pane = viewChild<ElementRef<HTMLElement>>('pane');
-  private scrolled: Record<Tab, number> = { open: 0, decided: 0 }; // each tab keeps its place
+  private scrolled: Record<Tab, number> = { open: 0, attention: 0, decided: 0, all: 0 }; // each tab keeps its place
   private pageScroll = 0; // the list's place on a phone, where the page itself scrolls
   readonly query = signal('');
   private readonly find = viewChild<ElementRef<HTMLInputElement>>('find');
@@ -359,6 +374,16 @@ export class App {
       previous = id;
     });
     effect((onCleanup) => {
+      // The top search asks the server, so older requests are found too.
+      const q = this.query().trim();
+      if (!q || !this.username()) return this.found.set([]);
+      const wait = setTimeout(() => this.api.list('', 8, { q }).subscribe({
+        next: (r) => this.found.set(r.body ?? []),
+        error: () => this.found.set([]),
+      }), 250);
+      onCleanup(() => clearTimeout(wait));
+    });
+    effect((onCleanup) => {
       // Nothing to listen to until two-step login is set up.
       if (this.username() && !this.auth.user()?.mfa_needed) {
         untracked(() =>
@@ -369,6 +394,7 @@ export class App {
     });
   }
 
+  private readonly found = signal<HitlRequest[]>([]);
   readonly by = askedBy;
   readonly age = ago;
   readonly left = (r: HitlRequest) => this.timeLeft(r);
@@ -394,7 +420,7 @@ export class App {
   readonly hits = computed(() => {
     const q = this.query().trim().toLowerCase();
     const pages = this.menuItems().map((n) => ({ id: n.id as string, name: n.name, kind: 'Page', request: null as HitlRequest | null }));
-    const requests = this.all().map((r) => ({ id: r.id, name: r.summary, kind: 'Request', request: r as HitlRequest | null }));
+    const requests = [...new Map([...this.found(), ...this.known()].map((r) => [r.id, r])).values()].map((r) => ({ id: r.id, name: r.summary, kind: 'Request', request: r as HitlRequest | null }));
     return [...pages, ...requests].filter((h) => h.name.toLowerCase().includes(q)).slice(0, 8);
   });
 
@@ -414,7 +440,7 @@ export class App {
 
   openRequest(r: HitlRequest) {
     if (!this.openId()) this.pageScroll = scrollY;
-    this.tab.set(['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status) ? 'open' : 'decided');
+    if (this.tab() !== 'all') this.tab.set(tabOf(r));
     this.creating.set(false);
     this.message.set('');
     this.nav.go('queue', r.id);
@@ -431,7 +457,7 @@ export class App {
     scrollTo(0, 0);
     const pane = this.pane();
     if (pane) pane.nativeElement.scrollTop = 0;
-    const known = this.all().find((r) => r.id === id);
+    const known = this.known().find((r) => r.id === id);
     this.selected.set(known ?? null);
     if (!known) this.fetch(id);
   }
@@ -442,7 +468,7 @@ export class App {
       next: (r) => {
         if (this.openId() !== id) return;
         this.selected.set(r);
-        this.tab.set(['PENDING', 'RESUMING', 'UNKNOWN'].includes(r.status) ? 'open' : 'decided');
+        if (this.tab() !== 'all') this.tab.set(tabOf(r));
       },
       error: () => this.missing.set(true),
     });
@@ -517,7 +543,7 @@ export class App {
 
   // The current claimer, ignoring claims that have run out.
   claimer(request: HitlRequest) {
-    const live = this.all().find((r) => r.id === request.id);
+    const live = this.known().find((r) => r.id === request.id);
     return live?.claim_expires_at && live.claim_expires_at * 1000 > this.now()
       ? live.claimed_by
       : null;
@@ -549,12 +575,12 @@ export class App {
 
   // The open request, updated once the action itself moves on (an agent reports back).
   current(open: HitlRequest) {
-    const live = this.all().find((r) => r.id === open.id);
+    const live = this.known().find((r) => r.id === open.id);
     return live && live.status === open.status ? live : open;
   }
 
   statusOf(request: HitlRequest) {
-    return this.all().find((r) => r.id === request.id)?.status ?? request.status;
+    return this.known().find((r) => r.id === request.id)?.status ?? request.status;
   }
 
   signOut() {
@@ -566,8 +592,11 @@ export class App {
     this.router.navigateByUrl('/signin');
     this.creating.set(false);
     this.selected.set(null);
-    this.all.set([]);
-    this.unknown.set([]);
+    this.lists.set({ open: [], attention: [], decided: [], all: [] });
+    this.totals.set({ open: 0, attention: 0, decided: 0, all: 0 });
+    this.more.set(NONE);
+    this.summary.set(null);
+    this.found.set([]);
     this.stop.set(null);
     this.organization.set(null);
     this.notify('');
@@ -583,44 +612,36 @@ export class App {
         this.api.agents().subscribe({ next: (a) => this.stoppedAgents.set(a.filter((x) => x.stopped).map((x) => x.name)), error: () => {} });
       }
     }
-    forkJoin({
-      open: this.openPages(),
-      // Time limits only apply to pending requests, and decided ones stay newest first.
-      done: this.api.list('decided', this.decidedLimit, {
-        ...this.filters(),
-        sla_status: '',
-        sort: 'newest',
-      }),
-      unknown: this.api.unknown(),
-    }).subscribe({
-      next: ({ open, done, unknown }) => {
+    this.api.queueSummary().subscribe({ next: (c) => this.summary.set(c), error: () => {} });
+    forkJoin(TABS.map((tab) => this.pages(tab))).subscribe({
+      next: (answers) => {
         if (mine !== this.latest) return;
-        this.unknown.set(unknown);
-        // Listed once: an unknown request may also be among the recently decided.
-        const rest = (done.body ?? []).filter((r) => r.status !== 'UNKNOWN');
-        this.all.set([...open.items, ...rest, ...unknown]);
-        this.morePending.set(open.more);
-        this.openTotal.set(open.total);
-        this.decidedTotal.set(Number(done.headers.get('X-Total-Count') ?? rest.length));
-        this.moreDecided.set(done.headers.has('X-Next-Cursor') && this.decidedLimit < 200);
+        const of = <T>(pick: (a: (typeof answers)[number]) => T) =>
+          Object.fromEntries(TABS.map((tab, i) => [tab, pick(answers[i])])) as Record<Tab, T>;
+        this.lists.set(of((a) => a.items));
+        this.totals.set(of((a) => a.total));
+        this.more.set(of((a) => a.more));
       },
       error: () => this.fail('Cannot reach the server. Check your connection and try again.'),
     });
   }
 
   // Follows the server's cursor for as many pages as have been asked for.
-  private openPages() {
-    const filters = this.filters();
-    return this.api.list('open', 200, filters).pipe(
+  private pages(tab: Tab) {
+    const filters = { ...this.filters() };
+    // A time limit only means something while a request is waiting, and history stays newest first.
+    if (tab === 'attention' || tab === 'decided') filters['sla_status'] = '';
+    if (tab === 'decided' || tab === 'all') filters['sort'] = 'newest';
+    return this.api.list(STATE[tab], PAGE[tab], filters).pipe(
       expand((response, index) => {
         const next = response.headers.get('X-Next-Cursor');
-        return next && index + 1 < this.pendingPages
-          ? this.api.list('open', 200, filters, next)
+        return next && index + 1 < this.pagesWanted[tab]
+          ? this.api.list(STATE[tab], PAGE[tab], filters, next)
           : EMPTY;
       }),
       reduce(
-        (all, response) => ({
-          items: [...all.items, ...(response.body ?? [])],
+        (so_far, response) => ({
+          items: [...so_far.items, ...(response.body ?? [])],
           more: response.headers.has('X-Next-Cursor'),
           total: Number(response.headers.get('X-Total-Count') ?? 0),
         }),
@@ -629,19 +650,14 @@ export class App {
     );
   }
 
-  showMorePending() {
-    this.pendingPages++;
+  showMore(tab: Tab) {
+    this.pagesWanted[tab]++;
     this.refresh();
   }
 
   applyFilters(filters: Record<string, string>) {
-    this.pendingPages = 1;
+    this.pagesWanted = { open: 1, attention: 1, decided: 1, all: 1 };
     this.filters.set(filters);
-    this.refresh();
-  }
-
-  showMore() {
-    this.decidedLimit = Math.min(this.decidedLimit + 20, 200);
     this.refresh();
   }
 

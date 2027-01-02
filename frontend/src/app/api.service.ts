@@ -113,8 +113,17 @@ export interface Agent {
   tools: string[];
   active: boolean;
   stopped: boolean;
+  state: 'active' | 'disabled' | 'expired' | 'stopped'; // what the server would do now
   created_by: string;
   created_at: string;
+}
+
+export interface QueueSummary {
+  pending: number;
+  high_risk_pending: number;
+  needs_checking: number;
+  closed: number;
+  all: number;
 }
 
 export interface Session {
@@ -316,9 +325,12 @@ export class ApiService {
     return this.http.post(`/api/v1/agents/${encodeURIComponent(name)}/disable`, {});
   }
 
-  unknown() {
-    const params = { status: 'UNKNOWN', limit: 200 };
-    return this.http.get<HitlRequest[]>('/api/v1/requests', { params });
+  queueSummary() {
+    return this.http.get<QueueSummary>('/api/v1/queue-summary');
+  }
+
+  passwordRules() {
+    return this.http.get<{ min_length: number; email_required: boolean }>('/api/v1/users/password-rules');
   }
 
   resolve(id: string, outcome: 'DONE' | 'NOT_DONE' | 'RETRY', reason: string, reference: string) {
@@ -361,8 +373,9 @@ export class ApiService {
     return this.http.get<PolicyVersion[]>(`/api/v1/policies/${encodeURIComponent(tool)}/history`);
   }
 
-  list(state: 'open' | 'decided', limit: number, filters: Record<string, string>, before = '') {
-    const params: Record<string, string | number> = { state, limit };
+  list(state: 'open' | 'investigate' | 'closed' | '', limit: number, filters: Record<string, string>, before = '') {
+    const params: Record<string, string | number> = { limit };
+    if (state) params['state'] = state;
     if (before) params['before'] = before;
     for (const [key, value] of Object.entries(filters)) {
       if (value) params[key] = value;

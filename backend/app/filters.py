@@ -17,6 +17,18 @@ def between(column, start: date | None, end: date | None) -> list:
     return clauses
 
 
+def queue(state: str):
+    """Which queue a request is in. "decided" is kept for existing clients: closed plus unknown."""
+    unfinished = HITLRequest.status.in_(("PENDING", "RESUMING"))
+    if state == "open":
+        return unfinished
+    if state == "investigate":
+        return HITLRequest.status == "UNKNOWN"
+    if state == "closed":
+        return and_(~unfinished, HITLRequest.status != "UNKNOWN")
+    return ~unfinished
+
+
 def by_time_limit(state: str, now: datetime | None = None):
     """Pending requests that are past their limit, or due soon as sla.due_soon defines it."""
     now = now or datetime.now(timezone.utc)

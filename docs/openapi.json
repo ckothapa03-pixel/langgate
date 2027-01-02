@@ -1110,6 +1110,31 @@
     }
    }
   },
+  "/api/v1/users/password-rules": {
+   "get": {
+    "tags": [
+     "Users"
+    ],
+    "summary": "Password Rules",
+    "description": "What the Team screen must ask for, so its hints match what the server accepts.",
+    "operationId": "password_rules_api_v1_users_password_rules_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
   "/api/v1/users": {
    "get": {
     "tags": [
@@ -2692,7 +2717,9 @@
         {
          "enum": [
           "open",
-          "decided"
+          "decided",
+          "investigate",
+          "closed"
          ],
          "type": "string"
         },
@@ -2914,6 +2941,28 @@
       }
      }
     }
+   }
+  },
+  "/api/v1/queue-summary": {
+   "get": {
+    "summary": "Queue Summary",
+    "description": "Totals for the whole queue, however many rows a screen has loaded.",
+    "operationId": "queue_summary_api_v1_queue_summary_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
    }
   },
   "/api/v1/requests/{request_id}": {

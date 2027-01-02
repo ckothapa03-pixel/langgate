@@ -1,6 +1,14 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- The queue has four tabs with totals from the server: Pending, Needs checking, Recently decided
+  and All. Each pages by cursor with the same filters, with no limit on how far back you can go.
+  Top search asks the server
+- Overview numbers open the same requests they count, and do not change with queue filters
+- New: `GET /api/v1/queue-summary`, `state=investigate` and `state=closed` on the request list,
+  several risk levels (`risk_level=HIGH,CRITICAL`), and `state` on each agent (an expired key is
+  no longer shown as active)
+- Team screen password and username hints now match the server
 - **Changed:** with no `ACTION_URL`, an approved built-in action now shows **Simulated** and is not
   counted as executed. Before, it showed Done. The result message ends with
   "(simulated, nothing was sent)"
