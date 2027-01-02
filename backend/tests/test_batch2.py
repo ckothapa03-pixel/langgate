@@ -27,7 +27,7 @@ def test_nested_list_and_date_values_are_checked(client):  # noqa: F811
                     {"parts": ["a"] * 6}, {"order_id": "other"}):
         assert edit(client, rid, **changes).status_code == 400, changes
     r = edit(client, rid, parts=["charger", "screen"])
-    assert r.status_code == 200 and r.json()["result_message"] == f"Visit booked for {SOON}"
+    assert r.status_code == 200 and r.json()["result_message"] == f"Visit booked for {SOON} (simulated, nothing was sent)"
 
 
 def test_finance_rule_sets_who_may_approve(client):  # noqa: F811

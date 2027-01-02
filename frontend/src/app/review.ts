@@ -98,7 +98,7 @@ import { assemble, Field, fieldsOf, fromControl, read, toControl } from './schem
             @if (request().decision_reason) {
               <div><dt>Reason</dt><dd>{{ request().decision_reason }}</dd></div>
             }
-            <div><dt>Action</dt><dd class="execution" [class]="'execution ' + request().execution_status">{{ label(request().execution_status) }}</dd></div>
+            <div><dt>Action</dt><dd class="execution" [class]="'execution ' + request().execution_status">{{ label(request().execution_status, request().outcome_source) }}</dd></div>
           }
         </dl>
       </section>

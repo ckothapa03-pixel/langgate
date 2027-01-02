@@ -62,11 +62,21 @@ class AgentState(TypedDict, total=False):
     external: dict  # an action sent by another agent
     status: str
     result_message: str
+    outcome_source: str  # "service" or "simulated"
 
 
 def action_key(config: RunnableConfig, tool: str) -> str:
     # One per case, so re-running the step can never count as a new action.
     return f"{config['configurable']['thread_id']}:{tool}"
+
+
+def outcome(reference: str, message: str) -> AgentState:
+    """Without a reference no service was called (ACTION_URL is not set), so say so."""
+    if not reference:
+        return {"status": "COMPLETED", "outcome_source": "simulated",
+                "result_message": f"{message} (simulated, nothing was sent)"}
+    return {"status": "COMPLETED", "outcome_source": "service",
+            "result_message": f"{message} (ref {reference})"}
 
 
 def propose_refund(state: AgentState) -> AgentState:
@@ -96,11 +106,7 @@ def approval_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
                    "refund_amount_minor": int(Decimal(str(final.refund_amount)) * 100)}
         reference = actions.execute("issue_refund", payload,
                                     action_key(config, "issue_refund"))
-        return {
-            "status": "COMPLETED",
-            "result_message": f"Refunded {final.currency} {final.refund_amount:.2f}"
-                              + (f" (ref {reference})" if reference else ""),
-        }
+        return outcome(reference, f"Refunded {final.currency} {final.refund_amount:.2f}")
 
 
 def replacement_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
@@ -124,9 +130,7 @@ def replacement_gate_node(state: AgentState, config: RunnableConfig) -> AgentSta
     with tracer.start_as_current_span("tool.send_replacement"):
         reference = actions.execute("send_replacement", final.model_dump(mode="json"),
                                     action_key(config, "send_replacement"))
-        return {"status": "COMPLETED",
-                "result_message": f"Replacement sent: {final.quantity} x {final.part_name}"
-                                  + (f" (ref {reference})" if reference else "")}
+        return outcome(reference, f"Replacement sent: {final.quantity} x {final.part_name}")
 
 
 def visit_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
@@ -149,9 +153,7 @@ def visit_gate_node(state: AgentState, config: RunnableConfig) -> AgentState:
     with tracer.start_as_current_span("tool.schedule_visit"):
         reference = actions.execute("schedule_visit", final.model_dump(mode="json"),
                                     action_key(config, "schedule_visit"))
-        return {"status": "COMPLETED",
-                "result_message": f"Visit booked for {final.visit_date}"
-                                  + (f" (ref {reference})" if reference else "")}
+        return outcome(reference, f"Visit booked for {final.visit_date}")
 
 
 def external_gate_node(state: AgentState) -> AgentState:

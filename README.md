@@ -54,7 +54,7 @@ sensitive action, a reviewer approves, edits or rejects it, and the graph resume
 **Safety**
 - One action per case, with idempotency keys and one refund and one replacement per order
 - An unconfirmed outcome is marked UNKNOWN for a person to check, never silently repeated
-- Approved and done are shown separately, and every execution attempt is kept
+- Approved, simulated, reported and confirmed are shown as different things, and every execution attempt is kept
 - Emergency stop: one switch blocks every approval and action
 - Hash-chained audit log with verification and CSV export
 - Personal details are removed from messages before the model sees them (pattern matching,

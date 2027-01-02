@@ -41,13 +41,44 @@ class Unconfirmed(Exception):
         self.status = status  # FAILED or UNKNOWN
 
 
-def execution_status(row: HITLRequest, decision: str, status: str) -> str:
+def execution_status(row: HITLRequest, decision: str, status: str,
+                     source: str | None = None) -> str:
     """Has the action happened? Kept apart from whether it was approved."""
     if decision == "REJECT":
         return "NOT_RUN"
     if status in ("FAILED", "UNKNOWN"):
         return status
-    return "WAITING_FOR_AGENT" if row.workflow_name == "external_action_v1" else "DONE"
+    if source == "admin":  # checked by a person, so an agent must not do it again
+        return "DONE"
+    if row.workflow_name == "external_action_v1":
+        return "WAITING_FOR_AGENT"
+    return "SIMULATED" if source == "simulated" else "DONE"
+
+
+def evidence(values: dict) -> str | None:
+    """What a finished workflow says about its own action."""
+    return values.get("outcome_source")
+
+
+def retry_info(row: HITLRequest, has_job: bool) -> dict:
+    """Who may try this again, and why. "by" is admin, automatic, agent or none."""
+    done = row.execution_status
+    if done == "RETRY_SCHEDULED":
+        return {"by": "automatic", "reason": "Nothing was sent. LangGate will try again."}
+    if row.status == "UNKNOWN":
+        if not has_job:
+            return {"by": "none", "reason": "Check the service, then mark it done or not done."}
+        if done == "DEAD_LETTER":
+            return {"by": "admin", "reason": "Nothing was sent, so trying again is safe."}
+        return {"by": "admin", "reason": "It may already have run. Try again only if your service "
+                                         "ignores a repeated Idempotency-Key."}
+    if done == "WAITING_FOR_AGENT":
+        return {"by": "agent", "reason": "The agent carries it out once and reports the result."}
+    if done == "FAILED":
+        return {"by": "none", "reason": "Send it as a new request."}
+    if done == "SIMULATED":
+        return {"by": "none", "reason": "Nothing was sent. Set ACTION_URL to carry actions out."}
+    return {"by": "none", "reason": ""}
 
 
 def repeats_allowed() -> bool:
@@ -97,7 +128,8 @@ async def heartbeat(sessions, job: ExecutionJob):
 
 async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
                  event: str, actor: str, note: str | None = None, after: dict | None = None,
-                 expected: tuple = ("RESUMING",), nothing_sent: bool = False):
+                 expected: tuple = ("RESUMING",), nothing_sent: bool = False,
+                 source: str | None = None):
     """Save the outcome, its audit record and the clean-up together."""
     async with audit.transaction(state.sessions) as db:
         if expected == ("RESUMING",):  # a worker reporting: it must still hold the job
@@ -113,7 +145,8 @@ async def settle(state, row: HITLRequest, job: ExecutionJob, status: str, *,
             .where(HITLRequest.id == row.id, HITLRequest.status.in_(expected))
             .values(status=status,
                     execution_status=("DEAD_LETTER" if status == "UNKNOWN" and nothing_sent
-                                      else execution_status(row, job.decision, status)),
+                                      else execution_status(row, job.decision, status, source)),
+                    outcome_source=None if source == "simulated" else source,
                     final_args=None if job.decision == "REJECT" else job.final_args,
                     decided_by=job.reviewer, decision_reason=job.reason, decided_at=now_iso()))
         if result.rowcount != 1:
@@ -200,7 +233,7 @@ async def reconcile(state):
             with tenant.use(row.org_id):
                 await settle(state, row, job, EVENTS[job.decision], event="RECONCILED",
                              actor="SYSTEM", note=f"The service confirmed it (reference {reference})",
-                             expected=("UNKNOWN",))
+                             expected=("UNKNOWN",), source="service")
 
 
 def as_approved(row: HITLRequest, snapshot) -> bool:
@@ -270,12 +303,13 @@ async def run(state, request_id: str) -> dict | None:
         if unsent:  # the dead-letter queue: kept, with its job, until an admin decides
             message = f"{exc} Gave up after {job.attempts} tries."
         await settle(state, row, job, status, event="DEAD_LETTER" if unsent else status,
-                     actor="SYSTEM", note=message, nothing_sent=unsent)
+                     actor="SYSTEM", note=message, nothing_sent=unsent,
+                     source="service" if isinstance(exc, actions.ActionRefused) else None)
         raise Unconfirmed(message, status if known else "ERROR")
     finally:
         beat.cancel()
     await settle(state, row, job, EVENTS[job.decision], event="RESUMED", actor=job.reviewer,
-                 after={"workflow_status": output["status"]})
+                 after={"workflow_status": output["status"]}, source=evidence(output))
     return output
 
 
@@ -295,7 +329,8 @@ async def recover_job(state, row: HITLRequest, job: ExecutionJob):
     snapshot = await state.graph.aget_state({"configurable": {"thread_id": row.thread_id}})
     if not snapshot.next:  # the workflow finished; only our update was lost
         await settle(state, row, job, EVENTS[job.decision], event="RECOVERED", actor="SYSTEM",
-                     note="Workflow had finished; status restored")
+                     note="Workflow had finished; status restored",
+                     source=evidence(snapshot.values))
     else:
         await settle(state, row, job, "UNKNOWN", event="UNKNOWN", actor="SYSTEM",
                      note="The server stopped while carrying this out. Check whether it ran.")
@@ -357,7 +392,7 @@ async def resolve(request_id: str, body: Resolution, request: Request,
         note = f"{reason} (reference {body.reference.strip()})" if done else reason
         saved = await settle(state, row, stand_in, EVENTS[decision] if done else "FAILED",
                              event="CONFIRMED_DONE" if done else "CONFIRMED_NOT_DONE",
-                             actor=admin, note=note,
+                             actor=admin, note=note, source="admin",
                              expected=("RESUMING",) if waiting else ("UNKNOWN",))
         if not saved:
             raise HTTPException(409, "Someone else is resolving this")

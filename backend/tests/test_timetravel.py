@@ -44,7 +44,7 @@ def test_reopen_rejected_request_but_never_a_paid_one(tmp_path):
                 assert (await c.get(f"/api/v1/requests/{run['request_id']}")).json()["status"] == "REJECTED"
 
                 result = await decide(rid, "APPROVE", "k2")
-                assert result.json()["result_message"] == "Refunded INR 300.00"
+                assert result.json()["result_message"] == "Refunded INR 300.00 (simulated, nothing was sent)"
                 assert (await c.post(f"{thread}/rewind", json=body)).status_code == 409
                 assert not any(s["rewindable"] for s in (await c.get(f"{thread}/history")).json())
                 assert (await c.get("/api/v1/audit-logs/verify")).json()["valid"]

@@ -142,6 +142,7 @@ def track_ends(row) -> tuple[tuple[str, str], tuple[str, str]]:
     ends = {"DONE": ("done", "Done"), "FAILED": ("rejected", "Failed"),
             "UNKNOWN": ("paused", "Not confirmed"), "DEAD_LETTER": not_run,
             "WAITING_FOR_AGENT": ("paused", "Waiting for agent"),
+            "SIMULATED": ("paused", "Simulated"),
             "RETRY_SCHEDULED": ("paused", "Will retry"), "RUNNING": ("pending", "Running")}
     approved = "Approved with changes" if status == "EDITED" else "Approved"
     return ("done", approved), ends.get(action, ("pending", "Not yet"))
@@ -369,7 +370,9 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                 response.headers["X-Next-Cursor"] = make_cursor(rows[-1])
             active = {c.request_id: c for c in await db.scalars(
                 select(Claim).where(Claim.expires_at > time.time()))}
-            return [{**with_deadline(r),
+            jobs = set(await db.scalars(select(ExecutionJob.request_id).where(
+                ExecutionJob.request_id.in_([r.id for r in rows if r.status == "UNKNOWN"]))))
+            return [{**with_deadline(r), "retry": execution.retry_info(r, r.id in jobs),
                      "claimed_by": c.claimed_by if (c := active.get(r.id)) else None,
                      "claim_expires_at": c.expires_at if c else None} for r in rows]
 
@@ -378,9 +381,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
                           user: str = Depends(require("OPERATOR", "APPROVER", "ADMIN", "AUDITOR"))):
         async with request.app.state.sessions() as db:
             row = await db.get(HITLRequest, request_id)
-        if not row:
-            raise HTTPException(404, "Request not found")
-        return with_deadline(row)
+            if not row:
+                raise HTTPException(404, "Request not found")
+            job = await db.get(ExecutionJob, request_id)
+        return {**with_deadline(row), "retry": execution.retry_info(row, job is not None)}
 
     @app.get("/api/v1/requests/{request_id}/graph")
     async def get_request_graph(request_id: str, request: Request,

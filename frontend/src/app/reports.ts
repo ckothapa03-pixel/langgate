@@ -27,6 +27,26 @@ import { ApiService, Report } from './api.service';
           <div><dt>Expired undecided</dt><dd>{{ r.by_status['EXPIRED'] ?? 0 }}</dd></div>
         </dl>
 
+        <h3>What happened to approved actions</h3>
+        <p>Requests created in this period.</p>
+        <dl class="figures outcomes">
+          <div><dt>Confirmed by your service</dt><dd>{{ r.outcomes.confirmed_by_service }}</dd></div>
+          <div><dt>Reported by an agent</dt><dd>{{ r.outcomes.reported_by_agent }}</dd></div>
+          <div><dt>Marked done by an admin</dt><dd>{{ r.outcomes.confirmed_by_admin }}</dd></div>
+          @if (r.outcomes.source_not_recorded) {
+            <div><dt>Done, source not recorded</dt><dd>{{ r.outcomes.source_not_recorded }}</dd></div>
+          }
+          <div><dt>Simulated, nothing sent</dt><dd>{{ r.outcomes.simulated }}</dd></div>
+          <div><dt>Waiting for an agent</dt><dd>{{ r.outcomes.waiting_for_agent }}</dd></div>
+          <div><dt>Failed</dt><dd>{{ r.outcomes.failed }}</dd></div>
+        </dl>
+        <h3>Needs a person now</h3>
+        <p>All time, not only this period. Open the queue to settle them.</p>
+        <dl class="figures">
+          <div><dt>Outcome unknown</dt><dd>{{ r.unknown_now }}</dd></div>
+          <div><dt>Gave up retrying</dt><dd>{{ r.exhausted_now }}</dd></div>
+        </dl>
+
         <h3>Requests per day</h3>
         @for (d of r.per_day; track d.day) {
           <div class="bar-row">

@@ -48,6 +48,8 @@ export interface HitlRequest {
   sla_deadline: string;
   escalated_at: string | null;
   execution_status: string;
+  outcome_source?: string | null; // who says how it ended: service, agent or admin
+  retry?: { by: 'admin' | 'automatic' | 'agent' | 'none'; reason: string };
   claimed_by: string | null;
   claim_expires_at: number | null; // seconds since 1970
 }
@@ -71,6 +73,17 @@ export interface Report {
   created: number;
   executed: number;
   failed: number;
+  unknown_now: number;
+  exhausted_now: number;
+  outcomes: {
+    confirmed_by_service: number;
+    reported_by_agent: number;
+    confirmed_by_admin: number;
+    source_not_recorded: number;
+    simulated: number;
+    failed: number;
+    waiting_for_agent: number;
+  };
   since: string;
   waiting_now: number;
   escalated_now: number;

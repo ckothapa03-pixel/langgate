@@ -57,6 +57,8 @@ import { AfterViewInit, Component, DestroyRef, ElementRef, inject, input, OnChan
           <option value="">Any</option>
           <option value="DONE">Executed</option>
           <option value="FAILED">Failed</option>
+          <option value="SIMULATED">Simulated</option>
+          <option value="WAITING_FOR_AGENT">Waiting for the agent</option>
         </select>
       </label>
       <label>

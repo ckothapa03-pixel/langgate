@@ -4,6 +4,8 @@ import uuid
 
 import httpx
 import pytest
+
+from app import actions
 from conftest import sqlite_only
 from fastapi.testclient import TestClient
 
@@ -45,7 +47,7 @@ def test_edit_reaches_tool(client):
     rid = start(client)
     r = decide(client, rid, "EDIT_AND_APPROVE", modified_args=args(250), reason="partial warranty")
     assert r.status_code == 200, r.text
-    assert r.json()["result_message"] == "Refunded INR 250.00"
+    assert r.json()["result_message"] == "Refunded INR 250.00 (simulated, nothing was sent)"
     assert client.get("/api/v1/audit-logs/verify", headers=ADMIN).json() == {"valid": True, "records": 3}
 
 
@@ -140,7 +142,7 @@ def test_graph_shows_where_the_run_is(client):
     rid = start(client)
     assert states(rid) == ["done", "done", "paused", "pending"]
     decide(client, rid, "APPROVE")
-    assert states(rid) == ["done", "done", "done", "done"]
+    assert states(rid) == ["done", "done", "done", "paused"]  # no ACTION_URL: the last step was only simulated
     rid = start(client)
     decide(client, rid, "REJECT", reason="no")
     assert states(rid) == ["done", "done", "rejected", "rejected"]
@@ -161,7 +163,8 @@ def test_csv_export_is_safe_for_excel_and_restricted(client):
     assert client.get("/api/v1/audit-logs?format=csv", headers=APPROVER).status_code == 403
 
 
-def test_the_report_counts_actions_that_ran_apart_from_approvals(client):  # noqa: F811
+def test_the_report_counts_actions_that_ran_apart_from_approvals(client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(actions, "execute", lambda *args, **kwargs: "TXN-1")  # a service that accepts it
     request_id = start(client)
     before = client.get("/api/v1/reports?days=1", headers=ADMIN).json()
     assert before["executed"] == 0

@@ -20,6 +20,10 @@ def timed_out(*args, **kwargs):
     raise actions.ActionError("The action service did not confirm.")
 
 
+def accepted(*args, **kwargs):
+    return "TXN-1"  # a service that did it and said so
+
+
 def later(client, monkeypatch, work=execution.retry_due):  # noqa: F811
     """Run the background step as if the waiting time had passed."""
     real = time.time
@@ -38,7 +42,6 @@ def test_delay_doubles_and_stops_at_an_hour():
 
 
 def test_unreachable_service_is_tried_again_by_itself(client, monkeypatch):  # noqa: F811
-    real = actions.execute
     monkeypatch.setattr(actions, "execute", unreachable)
     rid = start(client)
     r = decide(client, rid, "APPROVE")
@@ -46,7 +49,7 @@ def test_unreachable_service_is_tried_again_by_itself(client, monkeypatch):  # n
     assert (get(client, rid)["status"], get(client, rid)["execution_status"]) == ("RESUMING", "RETRY_SCHEDULED")
     client.portal.call(execution.retry_due, client.app.state)  # too early: nothing happens
     assert len(tries(client, rid)) == 1
-    monkeypatch.setattr(actions, "execute", real)
+    monkeypatch.setattr(actions, "execute", accepted)
     later(client, monkeypatch)
     assert (get(client, rid)["status"], get(client, rid)["execution_status"]) == ("APPROVED", "DONE")
     assert [t["outcome"] for t in tries(client, rid)] == ["NOT_DONE", "DONE"]
@@ -54,7 +57,6 @@ def test_unreachable_service_is_tried_again_by_itself(client, monkeypatch):  # n
 
 def test_after_the_last_try_it_waits_in_the_dead_letter_queue(client, monkeypatch):  # noqa: F811
     monkeypatch.setenv("EXEC_MAX_ATTEMPTS", "2")
-    real = actions.execute
     monkeypatch.setattr(actions, "execute", unreachable)
     rid = start(client)
     decide(client, rid, "APPROVE")
@@ -62,7 +64,7 @@ def test_after_the_last_try_it_waits_in_the_dead_letter_queue(client, monkeypatc
     assert (get(client, rid)["status"], get(client, rid)["execution_status"]) == ("UNKNOWN", "DEAD_LETTER")
     later(client, monkeypatch)
     assert len(tries(client, rid)) == 2  # left alone from here on
-    monkeypatch.setattr(actions, "execute", real)
+    monkeypatch.setattr(actions, "execute", accepted)
     assert resolve(client, rid, "RETRY").status_code == 200
     assert get(client, rid)["execution_status"] == "DONE"
 

@@ -309,16 +309,20 @@ async def find(request: Request, agent: str, external_id: str) -> tuple[AgentAct
 
 @router.get("/agent/actions/{external_id}")
 async def status(external_id: str, request: Request, agent: str = Depends(agent_auth)):
-    _, row = await find(request, agent, external_id)
+    action, row = await find(request, agent, external_id)
     approved = row.status in ("APPROVED", "EDITED")
     state = "PENDING" if row.status == "RESUMING" else row.status
     if approved and (await stop.active(request.app.state.sessions)
                      or await stopped(request.app.state.sessions, agent)):
         approved, state = False, "STOPPED"  # the SDK keeps waiting until the stop is lifted
+    # Once an outcome is recorded, by anyone, the action must not be carried out again.
+    may_execute = (approved and not action.reported
+                   and row.execution_status not in ("DONE", "FAILED", "UNKNOWN"))
     return {"external_id": external_id, "request_id": row.id, "status": state,
-            "execution_status": row.execution_status,
-            # Only approved values are handed back, so there is nothing to run by mistake.
-            "args": row.final_args if approved else None,
+            "execution_status": row.execution_status, "outcome_source": row.outcome_source,
+            "may_execute": may_execute,
+            # Only values that may be run are handed back, so nothing is run by mistake.
+            "args": row.final_args if may_execute else None,
             "reason": row.decision_reason}
 
 
@@ -332,6 +336,8 @@ async def report(external_id: str, body: Report, request: Request,
     action, row = await find(request, agent, external_id)
     if row.status not in ("APPROVED", "EDITED"):
         raise HTTPException(409, "This action is not approved")
+    if row.outcome_source == "admin":
+        raise HTTPException(409, "An admin already recorded what happened")
     mine = (AgentAction.agent == agent, AgentAction.external_id == external_id)
     async with audit.transaction(request.app.state.sessions) as db:
         result = await db.execute(
@@ -344,7 +350,7 @@ async def report(external_id: str, body: Report, request: Request,
                 return {"recorded": True, "repeat": True}
             raise HTTPException(409, "A different result was already reported")
         await db.execute(update(HITLRequest).where(HITLRequest.id == row.id).values(
-            execution_status="DONE" if body.succeeded else "FAILED"))
+            execution_status="DONE" if body.succeeded else "FAILED", outcome_source="agent"))
         finished = now_iso()
         db.add(ExecutionAttempt(request_id=row.id, started_at=finished, finished_at=finished,
                                 outcome="DONE" if body.succeeded else "NOT_DONE",

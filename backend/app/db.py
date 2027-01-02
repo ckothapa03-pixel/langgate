@@ -52,6 +52,8 @@ class HITLRequest(Tenant, Base):
     escalated_at: Mapped[str | None] = mapped_column(String(40), default=None)  # migration 0016
     # Approved is not the same as done (migration 0018): NOT_RUN, RUNNING,
     # WAITING_FOR_AGENT, DONE, FAILED or UNKNOWN.
+    # Who says what happened: "service", "agent" or "admin". Empty if nothing did (migration 0026).
+    outcome_source: Mapped[str | None] = mapped_column(String(16), default=None)
     execution_status: Mapped[str] = mapped_column(String(24), default="NOT_RUN",
                                                   server_default="NOT_RUN")
 

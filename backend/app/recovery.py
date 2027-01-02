@@ -43,8 +43,10 @@ async def recover(state, row: HITLRequest):
         values = {"status": decision.event_type, "final_args": decision.after_state,
                   "execution_status": execution.execution_status(
                       row, "REJECT" if decision.event_type in ("REJECTED", "EXPIRED") else "APPROVE",
-                      decision.event_type),
+                      decision.event_type, execution.evidence(snapshot.values)),
                   "decided_by": decision.actor_id, "decision_reason": decision.reason}
+        if execution.evidence(snapshot.values) == "service":
+            values["outcome_source"] = "service"
         event, note = "RECOVERED", "Workflow had finished; status restored"
     else:
         nothing_ran = decision.event_type in ("REJECTED", "EXPIRED")

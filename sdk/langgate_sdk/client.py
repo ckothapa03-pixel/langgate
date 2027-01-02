@@ -24,8 +24,10 @@ class LangGateClient:
         return self._send("GET", f"/actions/{external_id}")
 
     def wait(self, external_id: str, timeout: float = 3600, every: float = 3) -> dict:
-        """Returns once a person has decided. Run the action only if status is APPROVED or EDITED,
-        and use the returned args: the reviewer may have changed them."""
+        """Returns once a person has decided. Run the action only if "may_execute" is true, and
+        use the returned args: the reviewer may have changed them. "may_execute" turns false once
+        an outcome is recorded. Save your intent before acting: if your program stops between
+        acting and calling done(), LangGate cannot know that it ran."""
         end = time.monotonic() + timeout
         while True:
             result = self.status(external_id)

@@ -1,6 +1,8 @@
 import sqlite3
 
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from conftest import sqlite_only
@@ -10,7 +12,7 @@ from sqlalchemy import create_engine, text
 from app import migrate
 from app.db import Base
 from app.main import create_app
-from test_api import APPROVER, decide, start
+from test_api import ADMIN, APPROVER, decide, start
 
 
 def test_migrations_match_the_models():
@@ -30,6 +32,7 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     # Turn it back into a database from before migrations existed.
     db = sqlite3.connect(tmp_path / "langgate.db")
     db.execute("ALTER TABLE hitl_requests DROP COLUMN decided_at")
+    db.execute("ALTER TABLE hitl_requests DROP COLUMN outcome_source")
     db.execute("DROP INDEX ix_hitl_requests_status_created")
     db.execute("DROP TABLE revoked_sessions")
     db.execute("DROP TABLE users")
@@ -68,3 +71,33 @@ def test_old_database_is_upgraded_without_losing_data(tmp_path):
     db = sqlite3.connect(tmp_path / "langgate.db")  # the old refund still counts
     assert db.execute("SELECT order_id, request_id FROM order_locks").fetchall() == [("CSO-98421", rid)]
     db.close()
+
+
+@sqlite_only
+def test_upgrade_finds_who_reported_each_outcome_in_the_audit_log(tmp_path):
+    with TestClient(create_app(str(tmp_path))) as c:
+        key = c.post("/api/v1/agents", headers=ADMIN, json={"name": "billing"}).json()["key"]
+        mine = {"Authorization": f"Bearer {key}"}
+        rid = c.post("/api/v1/agent/actions", headers=mine, json={
+            "external_id": "m-1", "tool_name": "send_coupon", "summary": "Give a coupon",
+            "args": {"amount": 1}}).json()["request_id"]
+        assert decide(c, rid, "APPROVE").status_code == 200
+        assert c.post("/api/v1/agent/actions/m-1/done", headers=mine,
+                      json={"succeeded": True, "reference": "CPN-1"}).status_code == 200
+        built_in = start(c)
+        decide(c, built_in, "APPROVE")
+
+    # Back to the schema before 0026, which had nowhere to keep this.
+    config = Config()
+    config.set_main_option("script_location", str(migrate.MIGRATIONS))
+    engine = create_engine(f"sqlite:///{tmp_path}/langgate.db")
+    with engine.connect() as connection:
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0025")
+        connection.commit()
+    engine.dispose()
+
+    with TestClient(create_app(str(tmp_path))) as c:  # upgrades again
+        rows = {r: c.get(f"/api/v1/requests/{r}", headers=ADMIN).json() for r in (rid, built_in)}
+    assert rows[rid]["outcome_source"] == "agent"
+    assert rows[built_in]["outcome_source"] is None  # nothing recorded how it ended, so nothing is claimed

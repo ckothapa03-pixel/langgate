@@ -58,6 +58,25 @@ helm install langgate deploy/helm/langgate --set ingress.enabled=true
 Keep `production.env` out of Git. Behind an ingress, the audit log records the ingress address
 unless nginx is told to trust it (see `deploy/nginx.https.conf`).
 
+## Outcomes
+Approved is not the same as done. The action column says what is known:
+
+| Shown | Meaning | Counts as executed |
+|---|---|---|
+| Confirmed by the action service | Your service answered with a reference | Yes |
+| Agent reported success | The agent said so; LangGate did not check | Yes |
+| Marked done by an admin | A person checked and recorded a reference | Yes |
+| Done, source not recorded | Finished before this was recorded | Yes |
+| Approved, waiting for the agent | The agent has not reported yet | No |
+| Simulated: nothing was sent | No `ACTION_URL` was set | No |
+| Not confirmed / Gave up | A person has to settle it | No |
+
+Set `ACTION_URL` before using LangGate for real actions. Without it every built-in action is
+simulated. A reference is what the sender typed or returned; LangGate does not verify it.
+
+An agent should act only when `may_execute` is true, and should save its own intent before acting.
+LangGate cannot stop an agent that already holds the arguments from running them twice.
+
 ## Unknown outcomes
 A request is UNKNOWN when the action may or may not have happened: the service did not
 answer, answered without a reference, or the server stopped part way. It is never repeated
@@ -86,15 +105,18 @@ under 2 minutes can pass its warning window between two checks.
 
 ## Going back to an older version
 Older code does not start on a newer database. Downgrade the database first, while the newer image
-is still built, then switch the code. Name the database version the older code expects: `0024` for
+is still built, then switch the code. Name the database version the older code expects: `0025` for
+the step before outcome sources, `0024` for
 the step before time limit warnings, `0023` for the step before interrupted submissions.
 
 ```
 docker compose -f deploy/docker-compose.yml stop api
-docker compose -f deploy/docker-compose.yml run --rm --no-deps api python -c "from alembic import command; from alembic.config import Config; c = Config(); c.set_main_option('script_location', 'app/migrations'); command.downgrade(c, '0024')"
+docker compose -f deploy/docker-compose.yml run --rm --no-deps api python -c "from alembic import command; from alembic.config import Config; c = Config(); c.set_main_option('script_location', 'app/migrations'); command.downgrade(c, '0025')"
 ```
 
-Requests and audit records are kept. Going to `0024` drops only the record of announced warnings.
+Requests and audit records are kept. Going to `0025` drops only who reported each outcome, which is
+filled in again from the audit log on the next upgrade. Rows simulated in the meantime keep the
+status `SIMULATED`, which older screens show as that word. Going to `0024` also drops the record of announced warnings.
 Going to `0023` also drops fingerprints and unfinished submissions, so an agent sending an
 unfinished one again is treated as new. Back up first.
 

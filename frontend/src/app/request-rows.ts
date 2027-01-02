@@ -62,7 +62,7 @@ export function ago(iso: string, now: number): string {
               @if (done()) {
                 <span class="status" [class]="'status ' + r.status">{{ r.status }}</span>
                 @if (r.status === 'APPROVED' || r.status === 'EDITED') {
-                  <small>{{ state(r.execution_status) }}</small>
+                  <small>{{ state(r.execution_status, r.outcome_source) }}</small>
                 }
               } @else if (note()) {
                 <small>{{ note() }}</small>

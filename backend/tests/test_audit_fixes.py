@@ -33,7 +33,7 @@ def test_idempotency_key_only_replays_the_same_decision(client):  # noqa: F811
     assert decide(client, first, "APPROVE", key=key).status_code == 200
 
     again = decide(client, first, "APPROVE", key=key).json()
-    assert again["replayed"] and again["result_message"] == "Refunded INR 400.00"
+    assert again["replayed"] and again["result_message"] == "Refunded INR 400.00 (simulated, nothing was sent)"
     assert decide(client, first, "APPROVE", key=key, headers=ADMIN).status_code == 409
     assert decide(client, first, "REJECT", key=key, reason="no").status_code == 409
     assert decide(client, second, "APPROVE", key=key).status_code == 409

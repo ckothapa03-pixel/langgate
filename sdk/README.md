@@ -30,7 +30,7 @@ gate = LangGateClient("http://localhost:8000", key)   # keep the key in an envir
 gate.submit("ticket-881", "send_coupon", "Give a 200 INR coupon",
             {"customer_id": "C-42", "amount": 200}, editable_fields=["amount"])
 result = gate.wait("ticket-881")
-if result["status"] in ("APPROVED", "EDITED"):
+if result["may_execute"]:  # false if rejected, stopped, or already reported
     reference = send_coupon(**result["args"])         # your own code
     gate.done("ticket-881", True, reference)
 ```

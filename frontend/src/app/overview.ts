@@ -48,6 +48,11 @@ const RISK: Record<string, number> = { CRITICAL: 3, HIGH: 2, MEDIUM: 1, LOW: 0 }
         <div><dt>High risk waiting</dt><dd><button class="link" (click)="drill.emit({ tab: 'open', filters: {} })">{{ urgent() }}</button></dd></div>
         <div><dt title="In the last quarter of the time limit, 15 minutes at most">Due soon</dt><dd><button class="link" (click)="drill.emit({ tab: 'open', filters: { sla_status: 'due_soon' } })">{{ r.due_soon_now }}</button></dd></div>
         <div><dt>Failed actions</dt><dd><button class="link" (click)="drill.emit({ tab: 'decided', filters: { execution_status: 'FAILED', created_from: r.since } })">{{ r.failed }}</button></dd></div>
+        <div><dt>Outcome unknown</dt><dd><button class="link" (click)="drill.emit({ tab: 'open', filters: {} })">{{ r.unknown_now }}</button></dd></div>
+        <div><dt>Gave up retrying</dt><dd><button class="link" (click)="drill.emit({ tab: 'open', filters: {} })">{{ r.exhausted_now }}</button></dd></div>
+        @if (r.outcomes.simulated) {
+          <div><dt title="No ACTION_URL was set, so nothing was sent">Simulated</dt><dd><button class="link" (click)="drill.emit({ tab: 'decided', filters: { execution_status: 'SIMULATED', created_from: r.since } })">{{ r.outcomes.simulated }}</button></dd></div>
+        }
         <div><dt>Approved / rejected</dt><dd><button class="link" (click)="drill.emit({ tab: 'decided', filters: { created_from: r.since } })">{{ approved() }} / {{ r.by_status['REJECTED'] || 0 }}</button></dd></div>
         <div><dt>Typical time to decide</dt><dd>{{ r.median_decision_minutes === null ? '–' : r.median_decision_minutes + ' min' }}</dd></div>
         @if (agents(); as list) {

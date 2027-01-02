@@ -34,8 +34,13 @@ import { ApiService, HitlRequest } from './api.service';
       <button [disabled]="busy()" (click)="send('NOT_DONE', reason.value, '')">
         It was not done
       </button>
-      <button [disabled]="busy()" (click)="send('RETRY', reason.value, '')">Try again safely</button>
-      <p><small>"Try again" sends the same key, so the service must ignore keys it has handled.</small></p>
+      @if (request().retry?.by !== 'none') {
+        <button [disabled]="busy()" (click)="send('RETRY', reason.value, '')">Try again safely</button>
+        <p><small>"Try again" sends the same key, so the service must ignore keys it has handled.</small></p>
+      }
+      @if (request().retry?.reason; as why) {
+        <p><small>{{ why }}</small></p>
+      }
     }
   `,
 })

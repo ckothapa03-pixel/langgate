@@ -1,6 +1,16 @@
 # Changelog
 
 ## 1.0.0 (not released yet)
+- **Changed:** with no `ACTION_URL`, an approved built-in action now shows **Simulated** and is not
+  counted as executed. Before, it showed Done. The result message ends with
+  "(simulated, nothing was sent)"
+- A finished action now says who says so: your action service, the agent, or an admin. Reports
+  and the overview count these apart, and count unknown and given-up actions separately.
+  Database migration 0026
+- **Changed:** the agent status endpoint returns `may_execute` and `outcome_source`, and stops
+  returning `args` once an outcome is recorded, so a completed action is not sent again. An agent
+  cannot report on an action an admin has already settled (409)
+- Each request says who may try it again (`retry`)
 - **Changed:** "due soon" now means one thing everywhere: the last quarter of the time limit, at
   most 15 minutes. The queue filter used a flat 15 minutes, so a CRITICAL request now shows as due
   soon for its last 3 minutes 45 seconds

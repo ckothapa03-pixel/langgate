@@ -24,13 +24,12 @@ def test_each_try_is_kept_and_done_is_separate_from_approved(client, monkeypatch
 
     rid = start(client)
     assert get(client, rid)["execution_status"] == "NOT_RUN" and tries(client, rid) == []
-    real = actions.execute
     monkeypatch.setattr(actions, "execute", fail)
     assert decide(client, rid, "APPROVE").status_code == 502
     assert get(client, rid)["execution_status"] == "UNKNOWN"
     assert [t["outcome"] for t in tries(client, rid)] == ["UNKNOWN"]
 
-    monkeypatch.setattr(actions, "execute", real)
+    monkeypatch.setattr(actions, "execute", lambda *args, **kwargs: "TXN-1")
     r = client.post(f"/api/v1/requests/{rid}/resolve", headers=ADMIN,
                     json={"outcome": "RETRY", "reason": "Service is back"})
     assert r.status_code == 200, r.text

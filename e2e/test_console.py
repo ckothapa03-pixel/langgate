@@ -223,7 +223,7 @@ def test_emergency_stop_blocks_approval_and_attempts_are_listed(browser):
     expect(admin.locator("p.message")).to_contain_text("Done:")
     decided_tab(admin)
     admin.locator("button.item.done", has_text="E2E-1004").first.click()
-    expect(admin.locator("dd.execution")).to_contain_text("Done")
+    expect(admin.locator("dd.execution")).to_contain_text("Simulated: nothing was sent")  # the browser run sets no ACTION_URL
     expect(admin.locator("app-review .pill.APPROVED")).to_be_visible()
     expect(admin.locator("app-graph li.gate small")).to_have_text("Approved")
     expect(admin.locator("app-graph li:last-child b")).to_have_text("Action")

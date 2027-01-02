@@ -20,8 +20,19 @@ def minutes(row) -> float:
     return taken.total_seconds() / 60
 
 
-def summarise(rows: list, waiting: list) -> dict:
-    """rows: requests created in the period. waiting: every request still pending."""
+def outcomes(rows: list) -> dict:
+    """What happened to approved actions, by the evidence for it."""
+    done = Counter(row.outcome_source for row in rows if row.execution_status == "DONE")
+    by_status = Counter(row.execution_status for row in rows)
+    return {"confirmed_by_service": done["service"], "reported_by_agent": done["agent"],
+            "confirmed_by_admin": done["admin"], "source_not_recorded": done[None],
+            "simulated": by_status["SIMULATED"], "failed": by_status["FAILED"],
+            "waiting_for_agent": by_status["WAITING_FOR_AGENT"]}
+
+
+def summarise(rows: list, waiting: list, unconfirmed: list = ()) -> dict:
+    """rows: requests created in the period. waiting: every request still pending.
+    unconfirmed: every request whose outcome a person still has to settle."""
     by_status = Counter(row.status for row in rows)
     # Expiries are decided by the system, so they say nothing about how fast people are.
     decided = [r for r in rows if r.decided_at and r.decided_by not in (None, "SYSTEM")]
@@ -41,7 +52,10 @@ def summarise(rows: list, waiting: list) -> dict:
         "escalated_now": sum(1 for r in waiting if r.escalated_at),
         "due_soon_now": sum(1 for r in waiting if sla.due_soon(r)),
         "by_status": dict(by_status),
-        # Approved is not the same as done: this counts actions that really ran.
+        "outcomes": outcomes(rows),
+        "unknown_now": sum(1 for r in unconfirmed if r.execution_status != "DEAD_LETTER"),
+        "exhausted_now": sum(1 for r in unconfirmed if r.execution_status == "DEAD_LETTER"),
+        # Approved is not the same as done: simulated actions are not counted here.
         "executed": sum(1 for r in rows if r.execution_status == "DONE"),
         "failed": sum(1 for r in rows if r.execution_status == "FAILED"),
         "median_decision_minutes":
@@ -65,4 +79,6 @@ async def report(request: Request, days: int = Query(30, ge=1, le=366),
             select(HITLRequest).where(HITLRequest.created_at >= since))).all()
         waiting = (await db.scalars(
             select(HITLRequest).where(HITLRequest.status == "PENDING"))).all()
-    return {"days": days, "since": since, **summarise(rows, waiting)}
+        unconfirmed = (await db.scalars(
+            select(HITLRequest).where(HITLRequest.status == "UNKNOWN"))).all()
+    return {"days": days, "since": since, **summarise(rows, waiting, unconfirmed)}

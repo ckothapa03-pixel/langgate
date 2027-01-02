@@ -26,7 +26,7 @@ def test_replacement_uses_the_same_gate_with_its_own_limits(client):  # noqa: F8
 
     r = decide(client, rid, "EDIT_AND_APPROVE", reason="needs two",
                modified_args={**row["proposed_args"], "quantity": 2, "part_name": "charger"})
-    assert r.json()["result_message"] == "Replacement sent: 2 x charger", r.text
+    assert r.json()["result_message"] == "Replacement sent: 2 x charger (simulated, nothing was sent)", r.text
 
 
 def test_rejected_replacement_reopens_as_a_replacement(client):  # noqa: F811

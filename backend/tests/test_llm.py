@@ -23,7 +23,7 @@ def test_complaint_becomes_a_pending_request(client, monkeypatch):  # noqa: F811
     row = client.get(f"/api/v1/requests/{r.json()['request_id']}", headers=APPROVER).json()
     assert row["status"] == "PENDING" and row["risk_level"] == "HIGH"
     assert row["context_snapshot"]["complaint"] == TEXT
-    assert decide(client, row["id"], "APPROVE").json()["result_message"] == "Refunded INR 800.00"
+    assert decide(client, row["id"], "APPROVE").json()["result_message"] == "Refunded INR 800.00 (simulated, nothing was sent)"
 
 
 def test_complaint_can_become_a_replacement(client, monkeypatch):  # noqa: F811
